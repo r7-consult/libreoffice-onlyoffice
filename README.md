@@ -22,7 +22,9 @@ runs the tests and records the results in `docs/RESULTS.md`.
 - `docs/PLAN_FULL_API.md`: the full API plan
 - `docs/PLAN_NEXT.md`: next steps
 - `docs/adr/`: architecture decision records (ADR-002 permission policy, ADR-003 mapped-limited rules)
-- `docs/LINUX_BUILD.md`: Linux build steps (being written)
+- `docs/LINUX_BUILD.md`: Linux build steps
+- `docs/LINUX_AGENT_PROMPT.md`: the prompt for the coding agent on the Linux host (first build and pilot run)
+- `docs/REVIEW_2026-11-28.md`: review history; section 10 is the current plan
 
 ## Licence
 
