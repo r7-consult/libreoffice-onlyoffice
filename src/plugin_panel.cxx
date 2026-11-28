@@ -121,7 +121,10 @@ private:
 // otherwise the first valid package under pluginsRoot().
 bool choosePlugin(PluginConfig& out)
 {
-    const char* forced = std::getenv("PLUGINHOST_PLUGIN");
+    const char* forced = nullptr;
+#ifdef PH_TEST_HOOKS
+    forced = std::getenv("PLUGINHOST_PLUGIN"); // test builds only
+#endif
     const std::vector<PluginConfig> all = scanPlugins(pluginsRoot());
     for (const PluginConfig& cfg : all)
     {

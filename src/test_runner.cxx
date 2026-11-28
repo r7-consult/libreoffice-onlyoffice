@@ -3,14 +3,19 @@
 #include "bridge_native.hxx" // utf8ToOUString
 #include "command_engine.hxx"
 #include "host_service.hxx"
+#include "mainthread.hxx"
 
 #include <com/sun/star/beans/UnknownPropertyException.hpp>
 #include <com/sun/star/beans/XIntrospectionAccess.hpp>
 #include <com/sun/star/lang/IllegalArgumentException.hpp>
+#include <com/sun/star/uno/RuntimeException.hpp>
 #include <cppuhelper/supportsservice.hxx>
 
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <memory>
+#include <string>
 
 namespace pluginhost
 {
@@ -66,12 +71,25 @@ Any SAL_CALL TestRunner::invoke(const OUString& aFunctionName, const Sequence<An
     if (!(aParams[0] >>= source) || !(aParams[1] >>= scope))
         throw css::lang::IllegalArgumentException(OUString("TestRunner.run arguments must be strings"), self, 0);
 
-    const CommandOutcome out = CommandEngine::instance().run(
-        kPluginId, rtl::OUStringToOString(source, RTL_TEXTENCODING_UTF8).getStr(),
-        rtl::OUStringToOString(scope, RTL_TEXTENCODING_UTF8).getStr());
-    if (!out.ok)
-        throw css::lang::IllegalArgumentException(OUString("TestRunner.run: ") + utf8ToOUString(out.error), self, 0);
-    return Any(utf8ToOUString(out.resultJson));
+    // This call arrives on a remote (URP) worker thread. QuickJS and the document need the main thread with the solar
+    // mutex, as for a panel command, so the command runs there and this thread waits (src/mainthread.hxx). The lambda
+    // owns copies of its inputs: it can outlive this call if the wait times out.
+    const std::string sourceUtf8 = rtl::OUStringToOString(source, RTL_TEXTENCODING_UTF8).getStr();
+    const std::string scopeUtf8 = rtl::OUStringToOString(scope, RTL_TEXTENCODING_UTF8).getStr();
+    auto outcome = std::make_shared<CommandOutcome>();
+    try
+    {
+        runOnMainThreadAndWait([outcome, sourceUtf8, scopeUtf8]() {
+            *outcome = CommandEngine::instance().run(kPluginId, sourceUtf8, scopeUtf8);
+        });
+    }
+    catch (const std::exception& e)
+    {
+        throw css::uno::RuntimeException(OUString("TestRunner.run: ") + utf8ToOUString(e.what()), self);
+    }
+    if (!outcome->ok)
+        throw css::lang::IllegalArgumentException(OUString("TestRunner.run: ") + utf8ToOUString(outcome->error), self, 0);
+    return Any(utf8ToOUString(outcome->resultJson));
 }
 
 void SAL_CALL TestRunner::setValue(const OUString& aPropertyName, const Any&)

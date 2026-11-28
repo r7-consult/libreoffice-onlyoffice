@@ -1,6 +1,7 @@
 #include "plugin_config.hxx"
 
 #include "json_mini.hxx"
+#include "log.hxx"
 #include "paths.hxx"
 
 #include <algorithm>
@@ -20,6 +21,17 @@ bool readFile(const std::string& path, std::string& out)
     std::stringstream buf;
     buf << in.rdbuf();
     out = buf.str();
+    return true;
+}
+
+// DNS label: 1-63 letters, digits or '-', not starting or ending with '-'.
+bool isHostLabel(const std::string& s)
+{
+    if (s.empty() || s.size() > 63 || s.front() == '-' || s.back() == '-')
+        return false;
+    for (const unsigned char c : s)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'))
+            return false;
     return true;
 }
 }
@@ -101,6 +113,13 @@ std::vector<PluginConfig> scanPlugins(const std::string& root)
     std::sort(folders.begin(), folders.end());
     for (const std::string& f : folders)
     {
+        // The folder name becomes the host name <folder>.plugin.invalid. Anything that is not a DNS label (for example
+        // a "{GUID}" folder) cannot be served, so it is skipped with a message instead of failing later in the web view.
+        if (!isHostLabel(f))
+        {
+            logEvent("config", "error", "plugin folder name is not a valid host label (a-z, 0-9, '-'; max 63): " + f);
+            continue;
+        }
         PluginConfig cfg;
         std::string err;
         if (loadPluginConfig(joinPath(root, f), cfg, err))

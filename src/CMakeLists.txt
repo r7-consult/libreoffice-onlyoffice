@@ -44,6 +44,7 @@ add_subdirectory(${PH_QUICKJS_DIR} ${CMAKE_BINARY_DIR}/quickjs-ng EXCLUDE_FROM_A
 set(PH_SOURCES
   component.cxx
   log.cxx
+  mainthread.cxx
   paths.cxx
   json_mini.cxx
   bridge_native.cxx

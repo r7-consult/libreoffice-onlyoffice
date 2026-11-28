@@ -62,7 +62,12 @@ fi
 [ -d "${LO_SDK}" ] || die "LO_SDK folder not found: ${LO_SDK}. Install libreoffice-dev or set LO_SDK."
 [ -d "${LO_SDK}/include" ] || die "${LO_SDK}/include not found (package libreoffice-dev-common). Find it with: find /usr -name 'sal' -path '*include*'"
 [ -d "${LO_SDK}/lib" ] || die "${LO_SDK}/lib not found. The link step needs libuno_sal.so, libuno_cppu.so and friends there."
-[ -f "${GEN_DIR}/com/sun/star/uno/XInterface.hpp" ] || die "generated UNO headers missing in ${GEN_DIR}. Run scripts/gen_uno_headers.sh first."
+# The distribution's SDK package may already ship the generated UNO type headers; then gen_uno_headers.sh is not needed.
+if [ -f "${LO_SDK}/include/com/sun/star/sheet/XCellRangeData.hpp" ] && [ -f "${LO_SDK}/include/com/sun/star/awt/XRequestCallback.hpp" ]; then
+    echo "note: UNO type headers found in ${LO_SDK}/include, not using ${GEN_DIR}"
+elif [ ! -f "${GEN_DIR}/com/sun/star/uno/XInterface.hpp" ]; then
+    die "generated UNO headers missing in ${GEN_DIR}. Run scripts/gen_uno_headers.sh first."
+fi
 [ -f "${QUICKJS_DIR}/CMakeLists.txt" ] || die "quickjs-ng not found in ${QUICKJS_DIR}. Run scripts/fetch_quickjs.sh first."
 
 # The Linux web host (src/webhost_linux_webkitgtk.cxx) needs these two pkg-config modules.

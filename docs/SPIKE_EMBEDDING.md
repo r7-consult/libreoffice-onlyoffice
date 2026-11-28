@@ -42,5 +42,10 @@ Copy the `RESULT` lines and the visual answers here (one row per front end).
 | Not visible anywhere, but XID exists | Window exists, embedding refused | Core patch exposing the toolkit widget (`pWidget`), or a separate floating window as an interim |
 | No XID (Wayland only) | Handle API gives nothing | Run LibreOffice on X11 (XWayland) as a requirement, or core patch |
 
+Limit of this spike: `plug_webkit.py` embeds from a **separate process**, while `src/webhost_linux_webkitgtk.cxx` currently
+embeds **inside** soffice. A visible page here proves the out-of-process design (option b in
+`REVIEW_2026-11-28.md` 9.3) and says nothing about GTK inside a Qt-based soffice. A third route, linking LibreOffice's
+`vcl` to reach the GTK widget, needs no spike but ties the extension to one LibreOffice build.
+
 An out-of-process host is attractive anyway (a WebKit crash cannot take down soffice); the spike also tells whether it
 is possible without a LibreOffice patch.

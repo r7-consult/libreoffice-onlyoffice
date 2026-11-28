@@ -31,4 +31,5 @@ Member blocks are wrapped in `// BEGIN` and `// END` markers. The generator only
 already present, so re-running it never overwrites a card's work.
 
 Tests are plain `var TEST = {...}` objects. The runner (F5) loads them into a fixture document and compares
-`value` with `tests/expected/<id>.json` (F6). Expectations are never written by a card.
+the whole returned object, `{"value": ...}`, with `tests/expected/<id>.json` (F6), so an expectation file contains
+`{"value": ...}` too. Expectations are never written by a card.

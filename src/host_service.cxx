@@ -1,6 +1,7 @@
 #include "host_service.hxx"
 
 #include "log.hxx"
+#include "mainthread.hxx"
 #include "protocol_adapter.hxx"
 
 namespace pluginhost
@@ -22,8 +23,10 @@ WebHost* HostService::createSession(const std::string& pluginId, Session& s, voi
     s.createCount++;
     logEvent("webhost", "created", pluginId + "|count=" + std::to_string(s.createCount));
 
+    // The web view calls this from the GLib loop. Commands touch the document and the single QuickJS runtime, so they
+    // run on the LibreOffice main thread with the solar mutex held (src/mainthread.hxx); the page does not wait.
     s.web->setMessageHandler([pluginId](const std::string& json) {
-        ProtocolAdapter::instance().onPageMessage(pluginId, json);
+        postToMainThread([pluginId, json]() { ProtocolAdapter::instance().onPageMessage(pluginId, json); });
     });
     s.web->setFailureHandler([pluginId]() {
         HostService::instance().markFailed(pluginId);

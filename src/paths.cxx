@@ -90,15 +90,42 @@ std::string pluginDataDir(const std::string& pluginId)
     return joinPath(joinPath(joinPath(userDataBase(), "PluginHost"), "data"), pluginId);
 }
 
+namespace
+{
+// Percent-encodes every byte that is not an unreserved URL character or '/'. Paths are UTF-8, so non-ASCII bytes
+// become %XX sequences, which is what file URLs need ('#', '?', '%' and spaces would otherwise break the URL).
+std::string encodeUrlPath(const std::string& path)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(path.size());
+    for (const unsigned char c : path)
+    {
+        const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+                           || c == '.' || c == '_' || c == '~' || c == '/' || c == ':';
+        if (plain)
+            out += static_cast<char>(c);
+        else
+        {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+    }
+    return out;
+}
+}
+
 std::string fileUrl(const std::string& path)
 {
 #ifdef _WIN32
-    std::string url = "file:///";
-    for (char c : path)
-        url += (c == '\\') ? '/' : c;
-    return url;
+    std::string slashed = path;
+    for (char& c : slashed)
+        if (c == '\\')
+            c = '/';
+    return "file:///" + encodeUrlPath(slashed);
 #else
-    return "file://" + path; // path already starts with '/'
+    return "file://" + encodeUrlPath(path); // path already starts with '/'
 #endif
 }
 }
