@@ -30,11 +30,48 @@
     this._sheet = sheetName;
     this._addr = address;
   }
+  // One cell value for the native side: a finite number or a string; null and undefined clear the cell.
+  // ONLYOFFICE turns null into #N/A and a boolean into a TRUE/FALSE cell; the native setDataArray cannot do either,
+  // so a boolean is refused here instead of being written wrongly (docs/UNO_MAPPING.md, "Value semantics").
+  function cellValue(v) {
+    if (v === null || v === undefined) {
+      return "";
+    }
+    if (typeof v === "number") {
+      if (!isFinite(v)) {
+        throw new TypeError("SetValue: number must be finite");
+      }
+      return v;
+    }
+    if (typeof v === "string") {
+      return v;
+    }
+    throw new TypeError("SetValue: a cell value must be a number, a string or null");
+  }
+
   ApiRange.prototype.SetValue = function (value) {
-    var rows = Array.isArray(value) ? value : [[value]];
-    call("calc.setRange", [this._sheet, this._addr, rows]);
-    return this;
+    var rows;
+    var expand = false;
+    if (Array.isArray(value)) {
+      if (value.length > 0 && value.every(function (x) { return !Array.isArray(x); })) {
+        rows = [value.map(cellValue)]; // a 1-D array is one row, as in ONLYOFFICE
+      } else {
+        rows = value.map(function (row) {
+          if (!Array.isArray(row)) {
+            throw new TypeError("SetValue: rows of a 2-D array must be arrays");
+          }
+          return row.map(cellValue);
+        });
+      }
+    } else {
+      rows = [[cellValue(value)]];
+      expand = true; // a scalar fills the whole range
+    }
+    call("calc.setRange", expand ? [this._sheet, this._addr, rows, true] : [this._sheet, this._addr, rows]);
+    return true; // ONLYOFFICE returns a boolean
   };
+  // ONLYOFFICE GetValue returns typed values: a number for a numeric cell, a string for text, "" for an empty cell,
+  // a bare value for one cell and an array of rows otherwise. The native side already returns numbers and strings.
   ApiRange.prototype.GetValue = function () {
     var rows = call("calc.getRange", [this._sheet, this._addr]);
     if (rows.length === 1 && rows[0].length === 1) {
@@ -60,8 +97,8 @@
     return call("writer.paragraphText", [this._index]);
   };
   ApiParagraph.prototype.AddText = function (text) {
-    // Prototype: appends at the end of the body. Index-based insertion comes later.
-    call("writer.appendText", [String(text)]);
+    // Appends at the end of this paragraph (ONLYOFFICE ApiParagraph.AddText).
+    call("writer.appendText", [String(text), this._index]);
     return this;
   };
 

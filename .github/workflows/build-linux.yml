@@ -4,6 +4,7 @@
 # Uses the ubuntu-22.04 runner and installs the packages of docker/Dockerfile.linux with apt (no container, so
 # actions/checkout and artifact upload run as usual). The runner already has Node, so nodejs is not installed.
 # Jammy's LibreOffice is 7.3.x: it is enough to compile and link, not to install the .oxt (needs >= 7.6).
+# So this workflow proves only that the code compiles and links; it runs nothing.
 name: build-linux
 on:
   workflow_dispatch:

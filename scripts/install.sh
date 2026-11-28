@@ -9,7 +9,12 @@
 #   -p PROFILE_DIR   private LibreOffice profile folder (passed as -env:UserInstallation=file://PROFILE_DIR).
 #                    Without it the extension goes into your real LibreOffice profile (~/.config/libreoffice).
 #                    PROFILE_DIR must use only letters, digits and . _ - / (it becomes a file: URL).
+#   -s               also install the sample plugin tests/plugins/hello into the plugin folder
+#                    ${XDG_DATA_HOME:-~/.local/share}/PluginHost/plugins (the folder src/paths.cxx reads)
 #   OXT_FILE         default: dist/pluginhost-linux_x86_64.oxt (linux_aarch64 on ARM)
+#
+# Plugin folder names must be DNS labels (a-z, 0-9, '-'): the host serves each plugin as <folder>.plugin.invalid and
+# skips other names. ONLYOFFICE packages often use "{GUID}" folders; rename them when copying.
 #
 # Settings: LO_PROGRAM (default /usr/lib/libreoffice/program) holds unopkg.
 # Close every LibreOffice window that uses the same profile first: unopkg and soffice lock the profile.
@@ -22,11 +27,13 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 run() { printf '+'; printf ' %q' "$@"; printf '\n'; "$@"; }
 
 PROFILE_DIR="${PH_PROFILE_DIR:-}"
-while getopts "p:h" opt; do
+SAMPLE=0
+while getopts "p:sh" opt; do
     case "${opt}" in
         p) PROFILE_DIR="${OPTARG}" ;;
-        h) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
-        *) die "usage: install.sh [-p PROFILE_DIR] [OXT_FILE]" ;;
+        s) SAMPLE=1 ;;
+        h) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        *) die "usage: install.sh [-p PROFILE_DIR] [-s] [OXT_FILE]" ;;
     esac
 done
 shift $((OPTIND - 1))
@@ -67,3 +74,11 @@ fi
 run "${UNOPKG}" add --force ${ENV_ARGS[@]+"${ENV_ARGS[@]}"} "${OXT}"
 run "${UNOPKG}" list ${ENV_ARGS[@]+"${ENV_ARGS[@]}"}
 echo "Installed. Look for the identifier org.example.pluginhost in the list above."
+
+if [ "${SAMPLE}" = 1 ]; then
+    PLUGINS_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/PluginHost/plugins"
+    run mkdir -p "${PLUGINS_DIR}"
+    run rm -rf "${PLUGINS_DIR}/hello"
+    run cp -R "${ROOT}/tests/plugins/hello" "${PLUGINS_DIR}/hello"
+    echo "Sample plugin installed in ${PLUGINS_DIR}/hello"
+fi

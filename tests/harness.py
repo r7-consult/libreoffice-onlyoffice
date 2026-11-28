@@ -119,7 +119,11 @@ def dispatch(office, frame, command_url):
     """Runs a .uno: command on a frame via com.sun.star.frame.DispatchHelper."""
     helper = office.ctx.ServiceManager.createInstanceWithContext(
         "com.sun.star.frame.DispatchHelper", office.ctx)
-    helper.executeDispatch(frame, command_url, "", 0, ())
+    # OnMainThread=True: the dispatch runs on the main thread (this call arrives on a remote URP thread).
+    pv = office.uno.createUnoStruct("com.sun.star.beans.PropertyValue")
+    pv.Name = "OnMainThread"
+    pv.Value = True
+    helper.executeDispatch(frame, command_url, "", 0, (pv,))
 
 
 def show_sidebar_deck(office, frame, deck_id="PluginHostDeck"):

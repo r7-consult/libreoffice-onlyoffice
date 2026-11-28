@@ -3,10 +3,15 @@
 
 Run:  python -I tests/run_member.py --card cards/todo/<name>.md
       (scripts/check_card.py runs this command; its exit code decides PASS or FAIL)
+      python -I tests/run_member.py --test tests/members/cell/Api/GetActiveSheet.js [more test files]
+      python -I tests/run_member.py --all          (every tests/members/**/*.js, for example the ten pilot members)
+      Add  --oxt dist/<file>.oxt  to choose the extension package (default: the newest dist/*.oxt).
 
-For each test file in the card's "Tests:" line it:
+For each test file (from the card's "Tests:" line, --test or --all) it:
+  0. installs the .oxt into the fresh profile with unopkg (the profile is new, so nothing is installed otherwise),
   1. starts LibreOffice headless with a private user profile and a socket listener on the port,
-  2. opens a blank fixture document for the area (tests/members/<area>/...),
+  2. opens a blank fixture document for the area (tests/members/<area>/...), makes it the active document, and fills it
+     from the optional seed file next to the test (<test>.seed.json, see apply_seed),
   3. calls the TestRunner service (org.example.pluginhost.TestRunner, planned in PLAN_FULL_API F5) with the
      test source, which runs setup and run inside the engine and returns the result as JSON,
   4. compares {"value": ...} with tests/expected/<id>.json.
@@ -16,7 +21,7 @@ Expectations are never written here. A missing expectation is a failure.
 Exit codes:
   0  every test passed
   1  at least one test failed, or has no expectation
-  2  the runner cannot run here: LibreOffice, the uno module or the TestRunner service is missing
+  2  the runner cannot run here: LibreOffice, unopkg, the .oxt, the uno module or the TestRunner service is missing
 
 Settings (environment variables, all optional):
   LO_PROGRAM          LibreOffice program folder with soffice and the uno module.
@@ -139,6 +144,49 @@ def open_fixture(desktop, area):
     return desktop.loadComponentFromURL(factory, "_blank", 0, ())
 
 
+def activate_fixture(desktop, doc):
+    """Makes the fixture the desktop's current component, as the engine's activeModel() reads it.
+
+    Headless, the frame is activated by posted focus events, so right after loadComponentFromURL the current component
+    can still be another (or no) document. XFrameImpl::activate() (framework/source/services/frame.cxx) sets the
+    desktop's active frame synchronously through xParent->setActiveFrame(this) when the frame was inactive, and a frame
+    that is already active was set earlier. The poll below is only a guard.
+    """
+    doc.getCurrentController().getFrame().activate()
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        current = desktop.getCurrentComponent()
+        if current is not None and current == doc:
+            return
+        time.sleep(0.1)
+    raise RuntimeError("the fixture document did not become the desktop's current component within 5 s")
+
+
+def apply_seed(doc, area, test_rel):
+    """Fills the fixture from <test>.seed.json, if it exists. It is plain UNO, independent of the code under test.
+
+    Calc:    {"cells": {"A1": 1, "B1": "x"}}       cells of the first sheet; a number or a string each
+    Writer:  {"paragraphs": ["first", "second"]}   the blank document is filled with these paragraphs
+    """
+    seed_path = os.path.join(ROOT, os.path.splitext(test_rel)[0] + ".seed.json")
+    if not os.path.exists(seed_path):
+        return
+    with open(seed_path, encoding="utf-8") as fh:
+        seed = json.load(fh)
+    if area == "cell":
+        sheet = doc.getSheets().getByIndex(0)
+        for addr, value in seed.get("cells", {}).items():
+            cell_value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else str(value)
+            sheet.getCellRangeByName(addr).setDataArray(((cell_value,),))
+    elif area == "word":
+        text = doc.getText()
+        cursor = text.createTextCursor()
+        for i, paragraph in enumerate(seed.get("paragraphs", [])):
+            if i:
+                text.insertControlCharacter(cursor, 0, False)  # com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK
+            text.insertString(cursor, paragraph, False)
+
+
 def run_one(runner, desktop, area, test_rel):
     """Returns (passed, message) for one test file."""
     test_id, test_text = load_test(test_rel)
@@ -147,6 +195,16 @@ def run_one(runner, desktop, area, test_rel):
         return False, test_id + ": " + missing
     doc = open_fixture(desktop, area)
     import uno  # on sys.path since main() added the LibreOffice program folder
+
+    try:
+        activate_fixture(desktop, doc)
+        apply_seed(doc, area, test_rel)
+    except Exception as exc:
+        try:
+            doc.close(True)
+        except Exception:
+            pass
+        return False, test_id + ": cannot prepare the fixture: " + str(exc)
 
     try:
         raw = uno.invoke(runner, "run", (driver_source(test_text), "{}"))
@@ -166,12 +224,61 @@ def run_one(runner, desktop, area, test_rel):
     return True, test_id + ": value matches"
 
 
+def find_oxt(explicit):
+    """The .oxt to install: --oxt, else the newest dist/*.oxt. Exit 2 when there is none."""
+    if explicit:
+        path = explicit if os.path.isabs(explicit) else os.path.abspath(explicit)
+        if not os.path.isfile(path):
+            exit_cannot_run("the .oxt given with --oxt does not exist: " + path)
+        return path
+    candidates = sorted(pathlib.Path(ROOT, "dist").glob("*.oxt"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not candidates:
+        exit_cannot_run("no extension package: build one (scripts/pack.sh) so that dist/*.oxt exists, or pass --oxt")
+    return str(candidates[0])
+
+
+def install_extension(lo_program, profile_uri, oxt):
+    """unopkg add into the runner's own profile. Exit 2 if unopkg is missing or fails."""
+    unopkg = os.path.join(lo_program, "unopkg.com" if os.name == "nt" else "unopkg")
+    if os.name == "nt" and not os.path.exists(unopkg):
+        unopkg = os.path.join(lo_program, "unopkg.exe")
+    if not os.path.exists(unopkg):
+        exit_cannot_run("unopkg not found in " + lo_program + " (set LO_PROGRAM)")
+    cmd = [unopkg, "add", "--suppress-license", "-env:UserInstallation=" + profile_uri, oxt]
+    try:
+        done = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        exit_cannot_run("unopkg could not run: " + str(exc))
+    if done.returncode != 0:
+        exit_cannot_run("unopkg add failed (exit %d) for %s:\n%s" % (done.returncode, oxt, done.stdout))
+    print("installed " + os.path.basename(oxt) + " into the test profile")
+
+
+def all_test_files():
+    base = pathlib.Path(ROOT, "tests", "members")
+    return sorted(p.relative_to(ROOT).as_posix() for p in base.rglob("*.js"))
+
+
 def main(argv):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--card", required=True, help="path of the card, for example cards/todo/cell-ApiRange-03.md")
+    ap.add_argument("--card", help="path of the card, for example cards/todo/cell-ApiRange-03.md")
+    ap.add_argument("--test", nargs="+", metavar="FILE", help="run these test files, for example tests/members/cell/Api/GetActiveSheet.js")
+    ap.add_argument("--all", action="store_true", help="run every test file under tests/members/")
+    ap.add_argument("--oxt", help="extension package to install (default: newest dist/*.oxt)")
     args = ap.parse_args(argv)
+    if sum(1 for x in (args.card, args.test, args.all) if x) != 1:
+        ap.error("give exactly one of --card, --test, --all")
 
-    card = parse_card(os.path.join(ROOT, args.card) if not os.path.isabs(args.card) else args.card)
+    if args.card:
+        card = parse_card(os.path.join(ROOT, args.card) if not os.path.isabs(args.card) else args.card)
+    elif args.test:
+        card = {"tests": [os.path.relpath(os.path.abspath(t), ROOT).replace("\\", "/") for t in args.test], "members": ""}
+    else:
+        card = {"tests": all_test_files(), "members": ""}
+        if not card["tests"]:
+            print("FAIL no test files under tests/members/")
+            return 1
+    oxt = find_oxt(args.oxt)
 
     lo_program = os.environ.get("LO_PROGRAM", DEFAULT_LO_PROGRAM)
     try:
@@ -192,10 +299,12 @@ def main(argv):
         exit_cannot_run("the uno module cannot be imported from " + lo_program + ": " + str(exc))
 
     profile_dir = tempfile.mkdtemp(prefix="pluginhost-lo-")
-    office = start_office(lo_program, port, profile_dir)
+    office = None
     desktop = None
     results = []
     try:
+        install_extension(lo_program, pathlib.Path(profile_dir).as_uri(), oxt)
+        office = start_office(lo_program, port, profile_dir)
         ctx = connect(port)
         smgr = ctx.ServiceManager
         runner = smgr.createInstanceWithContext(SERVICE, ctx)
@@ -218,7 +327,8 @@ def main(argv):
         except Exception:
             pass
         try:
-            office.wait(timeout=15)
+            if office is not None:
+                office.wait(timeout=15)
         except Exception:
             office.terminate()
         shutil.rmtree(profile_dir, ignore_errors=True)

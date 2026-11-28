@@ -18,7 +18,7 @@ checks every entry against the IDL files in the LibreOffice tree (`LO_SRC`, defa
 | `ApiDocument.GetElementsCount()` | text `XEnumerationAccess.createEnumeration`, then `XEnumeration.hasMoreElements` and `nextElement` in a loop | read | Written, not run, but a loop of bridge calls |
 | `ApiDocument.GetElement(i)` | same enumeration, stop at index `i` | read | Written, not run, same loop |
 | `ApiParagraph.GetText()` | paragraph `XTextRange.getString` | read | Written, not run |
-| `ApiParagraph.AddText(t)` | text `XSimpleText.createTextCursorByRange(paragraph)` → cursor, then `XSimpleText.insertString(cursor, t, false)` | read, edit | Written, not run |
+| `ApiParagraph.AddText(t)` | paragraph `XTextRange.getEnd` → end range, text `XSimpleText.createTextCursorByRange(end)` → cursor, then `XSimpleText.insertString(cursor, t, false)` | read, read, edit | Written, not run. Appends at the **end** of the paragraph, as ONLYOFFICE does. A cursor made from the paragraph itself would insert at its start (`unotext.cxx` `createTextCursorByRange`), so the chain must go through `getEnd` |
 
 Writer's text object is reached from the model through `XTextDocument.getText` (read). It is not in the table
 above because the shim does not call it directly yet; it is needed in the chain for `ApiDocument` and `ApiParagraph`.
@@ -39,8 +39,27 @@ above because the shim does not call it directly yet; it is needed in the chain 
 | `com.sun.star.container.XEnumerationAccess` | `createEnumeration` | read | GetElement, GetElementsCount |
 | `com.sun.star.container.XEnumeration` | `hasMoreElements`, `nextElement` | read | GetElement, GetElementsCount |
 | `com.sun.star.text.XTextRange` | `getString` | read | GetText |
+| `com.sun.star.text.XTextRange` | `getEnd` | read | AddText |
 | `com.sun.star.text.XSimpleText` | `createTextCursorByRange` | read | AddText |
 | `com.sun.star.text.XSimpleText` | `insertString` | edit | AddText |
+
+## Value semantics (decision 2026-11-28)
+
+Evidence: `sdkjs/cell/apiBuilder.js` (`ApiRange.prototype.GetValue`, `SetValue`) and `sdkjs/cell/model/Workbook.js`
+(`Range.prototype.getTypedValue`) in the ONLYOFFICE sources.
+
+- **GetValue returns typed values, not strings.** A numeric cell gives a number, a boolean cell a boolean, a text cell
+  a string, an empty cell `""`. One cell gives the bare value; more than one cell gives an array of rows. The shim
+  already does this (`getDataArray` gives doubles and strings), so no conversion is added. Gap: a boolean cell reads
+  as `1` or `0` in LibreOffice.
+- **SetValue** converts the value to a string and parses it as typed input. Known differences in the shim, kept on
+  purpose for the pilot: a string is stored as text, not parsed (`"1"` stays text, ONLYOFFICE makes a number); a
+  scalar fills the whole range (as ONLYOFFICE; the native op `calc.setRange` gets `expand = true`); a 1-D array is one
+  row; a 2-D array is written from the top-left cell and cut to the range (ONLYOFFICE fills missing cells with `#N/A`,
+  the shim leaves them alone); `null` and `undefined` clear the cell (ONLYOFFICE writes `#N/A`); a boolean or other type is
+  refused with a TypeError (ONLYOFFICE writes a TRUE/FALSE cell; `setDataArray` cannot). SetValue returns `true`.
+- **Size caps.** `calc.getRange` and `calc.setRange` read the range address first (`XCellRangeAddressable`) and refuse
+  more than 1,000,000 cells. In the bridge path `BridgeSession::toJson` throws when a result passes 64 MB of JSON.
 
 ## What is still missing
 

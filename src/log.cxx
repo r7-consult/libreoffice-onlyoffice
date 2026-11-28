@@ -7,11 +7,37 @@
 #include <iomanip>
 #include <mutex>
 #include <sstream>
+#include <string>
 
 namespace pluginhost
 {
 namespace
 {
+// Control characters (CR, LF, ...) would let a plugin forge log lines; they are written escaped.
+std::string sanitize(const std::string& in)
+{
+    std::string out;
+    out.reserve(in.size());
+    for (const char ch : in)
+    {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c == '\r')
+            out += "\\r";
+        else if (c == '\n')
+            out += "\\n";
+        else if (c < 0x20 || c == 0x7f)
+        {
+            static const char hex[] = "0123456789abcdef";
+            out += "\\x";
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        }
+        else
+            out += ch;
+    }
+    return out;
+}
+
 std::mutex& logMutex()
 {
     static std::mutex m;
@@ -40,9 +66,9 @@ void logEvent(const char* module, const char* event, const std::string& data)
 #endif
         std::ostringstream line;
         line << std::put_time(&tm, "%Y-%m-%dT%H:%M:%S") << '.' << std::setw(3) << std::setfill('0') << ms
-             << '|' << module << '|' << event;
+             << '|' << sanitize(module) << '|' << sanitize(event);
         if (!data.empty())
-            line << '|' << data;
+            line << '|' << sanitize(data);
         line << '\n';
 
         std::lock_guard<std::mutex> guard(logMutex());

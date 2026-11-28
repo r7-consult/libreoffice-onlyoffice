@@ -14,9 +14,8 @@
 #                    PLUGINHOST_API_DIR); never ship an ON build.
 #   PH_JOBS          parallel jobs.               Default: number of CPUs
 #
-# Output: src/CMakeLists.txt sets PREFIX "" and only RUNTIME_OUTPUT_DIRECTORY (Windows only). On Linux that gives
-# <build folder>/pluginhost.so. If CMakeLists.txt is changed to the usual libpluginhost.so in <build folder>/lib, this
-# script finds that too. It prints the path it found.
+# Output: src/CMakeLists.txt sets PREFIX "" and LIBRARY_OUTPUT_DIRECTORY, so the library is
+# <build folder>/bin/pluginhost.so. The search below also accepts other usual names. It prints the path it found.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

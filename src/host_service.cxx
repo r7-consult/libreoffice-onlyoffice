@@ -8,7 +8,8 @@ namespace pluginhost
 {
 HostService& HostService::instance()
 {
-    static HostService s;
+    // Intentionally leaked: the destructor must not run at process exit, after VCL/UNO are torn down.
+    static HostService& s = *new HostService;
     return s;
 }
 

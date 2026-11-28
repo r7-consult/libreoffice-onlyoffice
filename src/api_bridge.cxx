@@ -2,10 +2,15 @@
 // api_shim.js maps the ten public Api methods onto these operations.
 //   calc.activeSheetName            () -> "Sheet1"
 //   calc.getRange                   (sheet, addr) -> [[...]]
-//   calc.setRange                   (sheet, addr, rows) -> true
+//   calc.setRange                   (sheet, addr, rows[, expand]) -> true
+//       expand = true with a 1x1 rows value fills the whole range with that value (ONLYOFFICE SetValue of a scalar).
+//       Otherwise rows is written from the top-left cell of the range, cut to the range size.
+//       null becomes an empty cell; a boolean is refused.
 //   writer.paragraphCount           () -> n
 //   writer.paragraphText            (index) -> "..."
-//   writer.appendText               (text) -> true
+//   writer.appendText               (text, paragraphIndex) -> true   (ApiParagraph.AddText: appends at the END of
+//                                    that paragraph; the name is kept for tests/test_api_shim.js)
+// calc.getRange and calc.setRange refuse a range of more than kMaxRangeCells cells.
 // Errors are thrown as std::runtime_error and surface as JS TypeError.
 //
 // Draft: not compiled. Verify the UNO calls against the LibreOffice SDK headers.
@@ -23,6 +28,8 @@
 #include <com/sun/star/frame/XModel.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 #include <com/sun/star/sheet/XCalculatable.hpp>
+#include <com/sun/star/sheet/XCellRangeAddressable.hpp>
+#include <com/sun/star/table/CellRangeAddress.hpp>
 #include <com/sun/star/sheet/XSpreadsheet.hpp>
 #include <com/sun/star/sheet/XSpreadsheetDocument.hpp>
 #include <com/sun/star/sheet/XSpreadsheets.hpp>
@@ -41,6 +48,7 @@
 #include <com/sun/star/lang/XServiceInfo.hpp>
 #include <com/sun/star/uno/Exception.hpp>
 #include <rtl/ustring.hxx>
+#include <algorithm>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -90,15 +98,41 @@ std::string quoteJson(const std::string& s)
     return "\"" + jsonEscape(s) + "\"";
 }
 
-// JSON scalar -> UNO Any for XCellRangeData.
+// Largest range (in cells) that calc.getRange and calc.setRange accept. A range such as A1:XFD1048576 has 17 billion
+// cells, and getDataArray on it would allocate gigabytes.
+const sal_Int64 kMaxRangeCells = 1000000;
+
+struct RangeSize
+{
+    sal_Int32 rows;
+    sal_Int32 cols;
+};
+
+// Size of a range from its address, checked before any data is read or written.
+RangeSize checkedRangeSize(const Reference<css::table::XCellRange>& range)
+{
+    Reference<css::sheet::XCellRangeAddressable> addressable(range, UNO_QUERY_THROW);
+    const css::table::CellRangeAddress a = addressable->getRangeAddress();
+    const sal_Int64 rows = static_cast<sal_Int64>(a.EndRow) - a.StartRow + 1;
+    const sal_Int64 cols = static_cast<sal_Int64>(a.EndColumn) - a.StartColumn + 1;
+    if (rows <= 0 || cols <= 0 || rows * cols > kMaxRangeCells)
+        throw std::runtime_error("range is too large: more than " + std::to_string(kMaxRangeCells) + " cells");
+    RangeSize size;
+    size.rows = static_cast<sal_Int32>(rows);
+    size.cols = static_cast<sal_Int32>(cols);
+    return size;
+}
+
+// JSON scalar -> UNO Any for XCellRangeData. null is an empty cell (an empty string); a boolean is refused because
+// setDataArray takes only numbers and strings.
 Any anyFromJson(const JsonValue& v)
 {
     switch (v.kind)
     {
     case JsonValue::Kind::Number: return Any(v.number);
-    case JsonValue::Kind::Bool: return Any(v.boolean);
     case JsonValue::Kind::String: return Any(utf8ToOUString(v.str));
-    default: return Any();
+    case JsonValue::Kind::Null: return Any(::rtl::OUString());
+    default: throw std::runtime_error("a cell value must be a number, a string or null");
     }
 }
 
@@ -162,7 +196,9 @@ try
 
     if (name == "calc.getRange")
     {
-        Reference<css::table::XCellRangeData> data(rangeOf(str(0), str(1)), UNO_QUERY_THROW);
+        Reference<css::table::XCellRange> range = rangeOf(str(0), str(1));
+        checkedRangeSize(range); // refuse a huge range before getDataArray allocates it
+        Reference<css::table::XCellRangeData> data(range, UNO_QUERY_THROW);
         const Sequence<Sequence<Any>> rows = data->getDataArray();
         std::string out = "[";
         for (sal_Int32 r = 0; r < rows.getLength(); ++r)
@@ -186,18 +222,41 @@ try
         if (args.array.size() < 3 || !args.array[2].isArray())
             throw std::runtime_error("setRange needs (sheet, addr, rows)");
         const JsonValue& jrows = args.array[2];
-        Sequence<Sequence<Any>> rows(static_cast<sal_Int32>(jrows.array.size()));
+        Reference<css::table::XCellRange> range = rangeOf(str(0), str(1));
+        const RangeSize size = checkedRangeSize(range);
+        const bool expand = args.array.size() > 3 && args.array[3].kind == JsonValue::Kind::Bool && args.array[3].boolean;
+
+        // Shape of the data: a scalar is repeated over the whole range; other data is cut to the range size, and
+        // anything smaller than the range is written from its top-left cell (the rest of the range is left alone).
+        size_t width = 0;
         for (size_t r = 0; r < jrows.array.size(); ++r)
         {
-            const JsonValue& jrow = jrows.array[r];
-            if (!jrow.isArray())
+            if (!jrows.array[r].isArray())
                 throw std::runtime_error("rows must be arrays");
-            Sequence<Any> row(static_cast<sal_Int32>(jrow.array.size()));
-            for (size_t c = 0; c < jrow.array.size(); ++c)
-                row[static_cast<sal_Int32>(c)] = anyFromJson(jrow.array[c]);
-            rows[static_cast<sal_Int32>(r)] = row;
+            if (jrows.array[r].array.size() > width)
+                width = jrows.array[r].array.size();
         }
-        Reference<css::table::XCellRangeData> data(rangeOf(str(0), str(1)), UNO_QUERY_THROW);
+        if (jrows.array.empty() || width == 0)
+            return "true"; // nothing to write
+        const bool fill = expand && jrows.array.size() == 1 && width == 1;
+        const sal_Int32 nRows = fill ? size.rows : static_cast<sal_Int32>(std::min<size_t>(jrows.array.size(), size.rows));
+        const sal_Int32 nCols = fill ? size.cols : static_cast<sal_Int32>(std::min<size_t>(width, size.cols));
+
+        Sequence<Sequence<Any>> rows(nRows);
+        for (sal_Int32 r = 0; r < nRows; ++r)
+        {
+            const JsonValue& jrow = jrows.array[fill ? 0 : static_cast<size_t>(r)];
+            Sequence<Any> row(nCols);
+            for (sal_Int32 c = 0; c < nCols; ++c)
+            {
+                const size_t src = fill ? 0 : static_cast<size_t>(c);
+                row[c] = src < jrow.array.size() ? anyFromJson(jrow.array[src]) : Any(::rtl::OUString());
+            }
+            rows[r] = row;
+        }
+        Reference<css::table::XCellRange> target
+            = (nRows == size.rows && nCols == size.cols) ? range : range->getCellRangeByPosition(0, 0, nCols - 1, nRows - 1);
+        Reference<css::table::XCellRangeData> data(target, UNO_QUERY_THROW);
         data->setDataArray(rows);
         return "true";
     }
@@ -219,9 +278,19 @@ try
 
     if (name == "writer.appendText")
     {
+        // ONLYOFFICE ApiParagraph.AddText appends at the END of the paragraph. A cursor made from the paragraph itself
+        // would sit at its start (unotext.cxx createTextCursorByRange), so the cursor is made from the paragraph's end.
+        if (args.array.size() < 2 || args.array[1].kind != JsonValue::Kind::Number)
+            throw std::runtime_error("appendText needs (text, paragraphIndex)");
+        const auto paras = writerParagraphs();
+        const double n = args.array[1].number;
+        if (!(n >= 0.0) || n >= static_cast<double>(paras.size()))
+            throw std::runtime_error("paragraph index out of range");
+        Reference<css::text::XTextRange> end = paras[static_cast<size_t>(n)]->getEnd();
         Reference<css::text::XText> body = writerBody();
-        Reference<css::text::XTextCursor> cursor = body->createTextCursor();
-        cursor->gotoEnd(false);
+        Reference<css::text::XTextCursor> cursor = body->createTextCursorByRange(end);
+        if (!cursor.is())
+            throw std::runtime_error("cannot make a cursor at the end of the paragraph");
         // insertString takes an XTextRange. The implicit Reference<XTextCursor> -> Reference<XTextRange> up-cast exists
         // only in internal builds, so query explicitly.
         body->insertString(Reference<css::text::XTextRange>(cursor, UNO_QUERY_THROW), utf8ToOUString(str(0)), false);

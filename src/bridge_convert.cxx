@@ -28,6 +28,9 @@ using namespace css::uno;
 
 namespace
 {
+// Upper bound of the JSON text of one bridge result.
+const std::string::size_type kMaxResultJsonBytes = 64u * 1024u * 1024u;
+
 // Integer value from a JSON number, checked to be whole and inside [lo, hi].
 long long integerFrom(const JsonValue& v, double lo, double hi)
 {
@@ -194,6 +197,9 @@ std::string BridgeSession::toJson(const Any& value)
                 if (i > 0)
                     out += ",";
                 out += toJson(arr->get(value, i));
+                // A huge result (for example a whole sheet from getDataArray) must not grow without bound.
+                if (out.size() > kMaxResultJsonBytes)
+                    throw std::runtime_error("bridge: result is larger than 64 MB");
             }
             return out + "]";
         }

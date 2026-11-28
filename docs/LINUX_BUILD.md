@@ -10,6 +10,8 @@ nobody has thought about it further.
 ## 1. Read this before you start
 
 - **LibreOffice version.** `extension/description.xml` requires LibreOffice >= 7.6. Ubuntu 22.04 (jammy) ships 7.3.x.
+  The requirement uses the `LibreOffice-minimal-version` element, which is compared with the real version (the old
+  `OpenOffice.org-minimal-version` element is compared with 4.1 on every build and would refuse the package everywhere).
   On jammy the library can compile, but `unopkg add` will refuse the package. Use Ubuntu 24.04, a LibreOffice from
   the Document Foundation `.deb` packages, or another office >= 7.6 for the install and run steps. (Jammy and
   "7.3.x" are from memory, check with `apt-cache policy libreoffice-dev`.)
@@ -36,13 +38,14 @@ nobody has thought about it further.
 | WebKitGTK, libsoup 3 flavour | `libwebkit2gtk-4.1-dev` | pkg-config module `webkit2gtk-4.1` |
 | X11 headers (`gdk/gdkx.h`, `gtk/gtkx.h`) | `libx11-dev` | any |
 | Tools | `python3`, `zip`, `unzip`, `curl`, `git` | any |
+| Python UNO bridge (`tests/run_member.py`, `tests/pilot_python_uno.py`) | `python3-uno` | same version as the office; `import uno` must work |
 | Node.js | `nodejs` | the tests use plain CommonJS; Node 16 or newer is a safe guess, jammy's Node 12 is untested |
 
 ```
 sudo apt-get update
 sudo apt-get install build-essential cmake ninja-build pkg-config \
     libreoffice-dev libreoffice-dev-common libreoffice-core libreoffice-common \
-    libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev python3 nodejs zip unzip curl git
+    libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev python3 python3-uno nodejs zip unzip curl git
 ```
 
 To run the extension you also need an office with Writer and Calc and, for the embedding question above, a Qt VCL
@@ -85,18 +88,18 @@ or `.so` suffix (`cppuhelper/source/shlib.cxx`).
 ## 5. Install into a private test profile and start the office (not run yet)
 
 ```
-bash scripts/install.sh -p "$HOME/pluginhost-profile"       # unopkg add --force, no root, no --shared
-mkdir -p "$HOME/.local/share/PluginHost/plugins"
-cp -r tests/plugins/hello "$HOME/.local/share/PluginHost/plugins/"
+bash scripts/install.sh -s -p "$HOME/pluginhost-profile"    # unopkg add --force; -s also installs tests/plugins/hello
 export PLUGINHOST_LOG="$HOME/pluginhost.log"
-export PLUGINHOST_PLUGIN=hello
 soffice -env:UserInstallation=file://$HOME/pluginhost-profile --norestore --writer
 ```
 
 - Close every office that uses the same profile before `install.sh` or `uninstall.sh`.
 - `bash scripts/uninstall.sh -p "$HOME/pluginhost-profile"` removes the extension (identifier `org.example.pluginhost`).
-- Plugin folder default: `$XDG_DATA_HOME/PluginHost/plugins`, else `~/.local/share/PluginHost/plugins`
-  (`src/paths.cxx`). `PLUGINHOST_PLUGINS_DIR` overrides it.
+- Plugin folder: `$XDG_DATA_HOME/PluginHost/plugins`, else `~/.local/share/PluginHost/plugins` (`src/paths.cxx`).
+  Folder names must be DNS labels (`a-z`, `0-9`, `-`); others, and symlinked folders, are skipped with a log line.
+- **Test builds only** (`PH_TEST_HOOKS=ON`): `PLUGINHOST_PLUGINS_DIR` (plugin folder), `PLUGINHOST_PLUGIN` (which
+  plugin the panel shows), `PLUGINHOST_TEST_MODE`, `PLUGINHOST_API_DIR`, `PLUGINHOST_TEST_SERVICE`. A release build
+  ignores them; `PLUGINHOST_LOG` works in both.
 - Open the sidebar deck "Plugin Host". Look in `$PLUGINHOST_LOG` for lines in the form `area|event|detail`:
   `panel|created`, `webhost|created`, or `webhost|error|...`.
 - To try the Qt plugin: `SAL_USE_VCLPLUGIN=kf5 soffice ...` (or `qt5`), under an X11 or XWayland session

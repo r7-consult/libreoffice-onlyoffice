@@ -81,12 +81,14 @@ try
         cursor->setString(utf8ToOUString(text));
         return "true";
     }
+#ifdef PH_TEST_HOOKS
     if (name == "LogTest")
     {
         // Test-only: the hello fixture reports its check results through the log file.
         logEvent("plugin-test", argString(args, 0).c_str(), argString(args, 1));
         return "true";
     }
+#endif
     throw std::runtime_error("method not supported: " + name);
 }
 catch (const css::uno::Exception& e)

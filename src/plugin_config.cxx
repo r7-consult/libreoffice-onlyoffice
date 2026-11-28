@@ -107,7 +107,8 @@ std::vector<PluginConfig> scanPlugins(const std::string& root)
     std::vector<std::string> folders;
     for (const fs::directory_entry& entry : fs::directory_iterator(root, ec))
     {
-        if (entry.is_directory(ec))
+        // Real directories only: a symlink could point a plugin folder at an arbitrary place.
+        if (entry.symlink_status(ec).type() == fs::file_type::directory)
             folders.push_back(entry.path().filename().string());
     }
     std::sort(folders.begin(), folders.end());

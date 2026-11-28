@@ -3,8 +3,9 @@
 # Base: Ubuntu 22.04 (jammy), the oldest baseline we want to support (glibc 2.35, libstdc++ from GCC 12).
 # A library built here also loads on newer glibc/libstdc++, not the other way round.
 #
-# WARNING: jammy ships LibreOffice 7.3.x, but extension/description.xml asks for LibreOffice >= 7.6. The library
-# compiles against the 7.3 SDK, but unopkg on a 7.3 office will refuse the package. To build against a newer office
+# WARNING: jammy ships LibreOffice 7.3.x, but extension/description.xml asks for LibreOffice >= 7.6 (element
+# LibreOffice-minimal-version). The library compiles against the 7.3 SDK; only an office >= 7.6 installs the package
+# (an office older than that refuses it with a version message). To build against a newer office
 # use another base image:   docker build --build-arg BASE_IMAGE=ubuntu:24.04 -f docker/Dockerfile.linux -t pluginhost-build .
 #
 # Use:

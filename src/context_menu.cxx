@@ -98,6 +98,14 @@ public:
 
 void setContextMenuItems(const std::string& pluginId, std::vector<std::pair<std::string, std::string>> items)
 {
+    // Defence in depth: the protocol adapter already caps the list (32 items, 200 characters each).
+    if (items.size() > 32)
+        items.resize(32);
+    for (auto& item : items)
+    {
+        if (item.second.size() > 800)
+            item.second.resize(800); // bytes; the adapter's 200-character cap is stricter
+    }
     itemCache()[pluginId] = std::move(items);
 }
 

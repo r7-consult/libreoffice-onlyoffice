@@ -46,7 +46,7 @@ TestRunner::TestRunner(const Reference<XComponentContext>& ctx)
     : m_xContext(ctx)
 {
     // Without a panel nobody else sets the context, and the engine's bridge and active-document lookup need it.
-    HostService::instance().setContext(ctx);
+    HostService::instance().setContextIfEmpty(ctx);
 }
 
 Reference<css::beans::XIntrospectionAccess> SAL_CALL TestRunner::getIntrospection()

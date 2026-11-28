@@ -33,3 +33,9 @@ already present, so re-running it never overwrites a card's work.
 Tests are plain `var TEST = {...}` objects. The runner (F5) loads them into a fixture document and compares
 the whole returned object, `{"value": ...}`, with `tests/expected/<id>.json` (F6), so an expectation file contains
 `{"value": ...}` too. Expectations are never written by a card.
+
+The runner also takes `--test <file> [...]` (run test files directly) and `--all` (every `tests/members/**/*.js`),
+and installs the newest `dist/*.oxt` (or `--oxt`) into its fresh profile first. A test may have an optional
+`<Name>.seed.json` next to it that fills the blank fixture with plain UNO: `{"cells": {"A1": 1}}` for Calc,
+`{"paragraphs": ["a", "b"]}` for Writer. The ten pilot tests and their hand-written expectations are in
+`tests/members/` and `tests/expected/`.

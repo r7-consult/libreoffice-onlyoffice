@@ -31,8 +31,13 @@
 #include <gtk/gtk.h>
 #include <gtk/gtkx.h>
 #include <webkit2/webkit2.h>
+#include <libsoup/soup.h> // SoupMessageHeaders for the CSP response header
+
+#include <sys/stat.h>
 
 #include <algorithm>
+#include <climits>
+#include <cstdlib>
 #include <cstdint>
 #include <deque>
 #include <fstream>
@@ -156,6 +161,7 @@ public:
     static gboolean onDecidePolicy(WebKitWebView* view, WebKitPolicyDecision* decision,
                                    WebKitPolicyDecisionType type, gpointer self);
     static void onLoadChanged(WebKitWebView* view, WebKitLoadEvent event, gpointer self);
+    static void onDownloadStarted(WebKitWebContext* context, WebKitDownload* download, gpointer self);
     static void onProcessTerminated(WebKitWebView* view, WebKitWebProcessTerminationReason reason, gpointer self);
 
 private:
@@ -192,6 +198,13 @@ WebHostWebKit::WebHostWebKit(void* xid, const std::string& userDataDir)
         "base-cache-directory", joinPath(userDataDir, "cache").c_str(), nullptr);
     m_context = webkit_web_context_new_with_website_data_manager(data);
     g_object_unref(data);
+
+    // Web process sandbox (bubblewrap). Must be set before the first web process starts, so before any view exists.
+    // The scheme handler below runs in the UI process, which reads the plugin files itself, so no path has to be
+    // added with webkit_web_context_add_path_to_sandbox().
+    webkit_web_context_set_sandbox_enabled(m_context, TRUE);
+    // Downloads are never wanted: cancel any that starts.
+    g_signal_connect(m_context, "download-started", G_CALLBACK(&WebHostWebKit::onDownloadStarted), this);
 
     // Plugin pages are served from this scheme. Treated as secure and CORS-enabled, like an https origin.
     webkit_web_context_register_uri_scheme(m_context, kScheme, &WebHostWebKit::onSchemeRequest, this, nullptr);
@@ -234,6 +247,8 @@ WebHostWebKit::WebHostWebKit(void* xid, const std::string& userDataDir)
 
 WebHostWebKit::~WebHostWebKit()
 {
+    if (m_context)
+        g_signal_handlers_disconnect_by_data(m_context, this);
     if (m_view)
         g_signal_handlers_disconnect_by_data(m_view, this);
     if (m_ucm)
@@ -465,28 +480,84 @@ void WebHostWebKit::onSchemeRequest(WebKitURISchemeRequest* request, gpointer se
         return;
     }
 
+    // Resolve symlinks for both the plugin folder and the target; the target must stay inside the folder and be a
+    // regular file (a FIFO or device would block the main thread; a symlink could leave the folder).
+    char folderBuf[PATH_MAX];
+    char targetBuf[PATH_MAX];
     const std::string full = mapping->second + rel;
-    GFile* file = g_file_new_for_path(full.c_str());
+    if (!realpath(mapping->second.c_str(), folderBuf) || !realpath(full.c_str(), targetBuf))
+    {
+        fail(G_IO_ERROR_NOT_FOUND, "file not found", nullptr);
+        return;
+    }
+    const std::string folderReal = std::string(folderBuf) + "/";
+    const std::string targetReal = targetBuf;
+    struct stat st;
+    if (targetReal.compare(0, folderReal.size(), folderReal) != 0)
+    {
+        logEvent("webhost", "denied", "resolved path outside the plugin folder: " + rel);
+        fail(G_IO_ERROR_PERMISSION_DENIED, "path outside the plugin folder", nullptr);
+        return;
+    }
+    if (stat(targetReal.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+    {
+        fail(G_IO_ERROR_NOT_REGULAR_FILE, "not a regular file", nullptr);
+        return;
+    }
+
+    GFile* file = g_file_new_for_path(targetReal.c_str());
     GFileInputStream* stream = g_file_read(file, nullptr, &error);
-    GFileInfo* info = stream ? g_file_query_info(file, "standard::size", G_FILE_QUERY_INFO_NONE, nullptr, nullptr) : nullptr;
-    if (!stream || !info)
+    if (!stream)
     {
         fail(G_IO_ERROR_NOT_FOUND, "file not found", error);
     }
     else
     {
-        webkit_uri_scheme_request_finish(request, G_INPUT_STREAM(stream), g_file_info_get_size(info), mimeFor(rel));
+#if WEBKIT_CHECK_VERSION(2, 36, 0)
+        // Content-Security-Policy on every response: the page may only talk to its own origin (pluginhost:), so
+        // fetch/XHR/WebSocket/img/frames to other hosts are blocked. Inline scripts, eval, data: and blob: stay
+        // allowed (ONLYOFFICE plugins use them). A future "network" permission would relax connect-src (and
+        // img-src etc.) for plugins that hold it.
+        WebKitURISchemeResponse* response = webkit_uri_scheme_response_new(G_INPUT_STREAM(stream), st.st_size);
+        webkit_uri_scheme_response_set_content_type(response, mimeFor(rel));
+        SoupMessageHeaders* headers = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
+        soup_message_headers_append(headers, "Content-Security-Policy",
+                                    "default-src pluginhost: 'unsafe-inline' 'unsafe-eval' data: blob:; "
+                                    "connect-src pluginhost:; img-src pluginhost: data: blob:; "
+                                    "frame-src pluginhost:; form-action pluginhost:; object-src 'none'");
+        webkit_uri_scheme_response_set_http_headers(response, headers); // takes ownership of headers
+        webkit_uri_scheme_request_finish_with_response(request, response);
+        g_object_unref(response);
+#else
+        logEvent("webhost", "warning", "WebKitGTK older than 2.36: no Content-Security-Policy applied");
+        webkit_uri_scheme_request_finish(request, G_INPUT_STREAM(stream), st.st_size, mimeFor(rel));
+#endif
     }
-    if (info)
-        g_object_unref(info);
     if (stream)
         g_object_unref(stream);
     g_object_unref(file);
 }
 
+void WebHostWebKit::onDownloadStarted(WebKitWebContext*, WebKitDownload* download, gpointer)
+{
+    logEvent("webhost", "denied", "download cancelled");
+    webkit_download_cancel(download);
+}
+
 gboolean WebHostWebKit::onDecidePolicy(WebKitWebView*, WebKitPolicyDecision* decision,
                                        WebKitPolicyDecisionType type, gpointer)
 {
+    // A response the view cannot display would become a download: ignore it.
+    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE)
+    {
+        if (!webkit_response_policy_decision_is_mime_type_supported(WEBKIT_RESPONSE_POLICY_DECISION(decision)))
+        {
+            logEvent("webhost", "denied", "unsupported response type (download) ignored");
+            webkit_policy_decision_ignore(decision);
+            return TRUE;
+        }
+        return FALSE;
+    }
     // Only top-level navigation and new windows are decided here. Everything else keeps its default.
     if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && type != WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION)
         return FALSE;

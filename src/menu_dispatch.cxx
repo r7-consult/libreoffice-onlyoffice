@@ -2,6 +2,7 @@
 
 #include "json_mini.hxx"
 #include "log.hxx"
+#include "mainthread.hxx"
 #include "protocol_adapter.hxx"
 
 #include <com/sun/star/util/URL.hpp>
@@ -56,7 +57,11 @@ void SAL_CALL MenuDispatch::dispatch(const css::util::URL& url, const Sequence<c
     const std::string pluginId = rest.substr(0, colon);
     const std::string itemId = rest.substr(colon + 1);
     logEvent("ctxmenu", "click", pluginId + "|" + itemId);
-    ProtocolAdapter::instance().sendEvent(pluginId, "onContextMenuClick", "{\"id\":\"" + jsonEscape(itemId) + "\"}");
+    // dispatch() may run on a remote thread; the web view and QuickJS belong to the main thread.
+    const std::string payload = "{\"id\":\"" + jsonEscape(itemId) + "\"}";
+    postToMainThread([pluginId, payload]() {
+        ProtocolAdapter::instance().sendEvent(pluginId, "onContextMenuClick", payload);
+    });
 }
 
 OUString SAL_CALL MenuDispatch::getImplementationName()

@@ -12,6 +12,7 @@
 #include <com/sun/star/uno/Exception.hpp>
 #include <rtl/ustring.hxx>
 
+#include <chrono>
 #include <cstdlib>
 #include <map>
 #include <stdexcept>
@@ -65,6 +66,50 @@ bool hasPermission(const std::string& pluginId, const std::string& permission)
             return true;
     return false;
 }
+
+// Permission an executeMethod name needs. Unknown names fail closed (treated as edits).
+const char* permissionForMethod(const std::string& name)
+{
+    static const char* const kReadMethods[] = { "GetSelectedText" };
+    for (const char* m : kReadMethods)
+        if (name == m)
+            return "document.read";
+    return "document.edit"; // PasteText and anything unknown
+}
+
+// Per-plugin command throttle state. Messages are dispatched on the main thread; a command is pending from receipt
+// until its reply. A nested event loop inside CommandEngine::run could re-enter dispatchMessage, so the flag matters.
+struct CommandState
+{
+    bool pending = false;
+    int consecutiveTimeouts = 0;
+    std::chrono::steady_clock::time_point blockedUntil{};
+};
+
+std::map<std::string, CommandState>& commandStates()
+{
+    static std::map<std::string, CommandState> m;
+    return m;
+}
+
+const size_t kMaxMenuItems = 32;
+const size_t kMaxMenuTextChars = 200;
+
+// Cuts a UTF-8 string to at most maxChars code points.
+std::string truncateUtf8(const std::string& s, size_t maxChars)
+{
+    size_t chars = 0;
+    for (size_t i = 0; i < s.size(); ++i)
+    {
+        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80)
+        {
+            if (chars == maxChars)
+                return s.substr(0, i);
+            ++chars;
+        }
+    }
+    return s;
+}
 }
 
 void ProtocolAdapter::onPageMessage(const std::string& pluginId, const std::string& json)
@@ -104,7 +149,7 @@ void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::st
                              ? static_cast<long long>(idValue->number)
                              : 0;
 
-    const char* needed = type == "executeMethod" ? "document.read"
+    const char* needed = type == "executeMethod" ? permissionForMethod(msg.getString("name"))
                          : type == "callCommand" ? "document.edit"
                          : type == "contextMenu" ? "menu"
                                                  : nullptr;
@@ -154,7 +199,15 @@ void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::st
         std::vector<std::pair<std::string, std::string>> items;
         if (const JsonValue* list = msg.get("items"))
             for (const JsonValue& it : list->array)
-                items.emplace_back(it.getString("id"), it.getString("text"));
+            {
+                if (items.size() >= kMaxMenuItems)
+                {
+                    logEvent("protocol", "contextMenu_truncated", pluginId);
+                    break;
+                }
+                items.emplace_back(truncateUtf8(it.getString("id"), kMaxMenuTextChars),
+                                   truncateUtf8(it.getString("text"), kMaxMenuTextChars));
+            }
         logEvent("protocol", "contextMenu", pluginId + "|items=" + std::to_string(items.size()));
         setContextMenuItems(pluginId, std::move(items));
     }
@@ -225,9 +278,40 @@ void ProtocolAdapter::handleExecuteMethod(const std::string& pluginId, long long
 void ProtocolAdapter::handleCallCommand(const std::string& pluginId, long long id, const std::string& source,
                                         const std::string& scopeJson, bool recalc)
 {
+    CommandState& state = commandStates()[pluginId];
+    if (state.pending)
+    {
+        logEvent("protocol", "busy", pluginId);
+        sendResult(pluginId, "command_result", id, "null", "busy: another command of this plugin is in progress");
+        return;
+    }
+    if (std::chrono::steady_clock::now() < state.blockedUntil)
+    {
+        logEvent("protocol", "blocked", pluginId);
+        sendResult(pluginId, "command_result", id, "null",
+                   "busy: commands are refused for 60 s after repeated timeouts");
+        return;
+    }
+    state.pending = true;
+    struct Guard
+    {
+        CommandState& s;
+        ~Guard() { s.pending = false; }
+    } guard{ state };
     try
     {
         const CommandOutcome outcome = CommandEngine::instance().run(pluginId, source, scopeJson, recalc);
+        if (!outcome.ok && outcome.error.compare(0, 12, "TimeoutError") == 0)
+        {
+            if (++state.consecutiveTimeouts >= 3)
+            {
+                state.blockedUntil = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+                state.consecutiveTimeouts = 0;
+                logEvent("protocol", "timeout_block", pluginId);
+            }
+        }
+        else
+            state.consecutiveTimeouts = 0;
         if (outcome.ok)
             sendResult(pluginId, "command_result", id, outcome.resultJson, std::string());
         else

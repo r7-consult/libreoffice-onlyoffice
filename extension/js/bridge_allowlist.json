@@ -32,7 +32,8 @@
     "nextElement": "read"
   },
   "com.sun.star.text.XTextRange": {
-    "getString": "read"
+    "getString": "read",
+    "getEnd": "read"
   },
   "com.sun.star.text.XSimpleText": {
     "createTextCursorByRange": "read",

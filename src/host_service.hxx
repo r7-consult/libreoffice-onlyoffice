@@ -10,6 +10,7 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -21,8 +22,24 @@ public:
     static HostService& instance();
 
     // Must be called once from the component factory with the component context.
-    void setContext(const css::uno::Reference<css::uno::XComponentContext>& ctx) { m_ctx = ctx; }
-    const css::uno::Reference<css::uno::XComponentContext>& context() const { return m_ctx; }
+    // Thread-safe: context() is read from remote and main threads. It returns a copy.
+    void setContext(const css::uno::Reference<css::uno::XComponentContext>& ctx)
+    {
+        std::lock_guard<std::mutex> lock(m_ctxMutex);
+        m_ctx = ctx;
+    }
+    // Sets the context only if none is set yet (the test service must not replace the panel's context).
+    void setContextIfEmpty(const css::uno::Reference<css::uno::XComponentContext>& ctx)
+    {
+        std::lock_guard<std::mutex> lock(m_ctxMutex);
+        if (!m_ctx.is())
+            m_ctx = ctx;
+    }
+    css::uno::Reference<css::uno::XComponentContext> context() const
+    {
+        std::lock_guard<std::mutex> lock(m_ctxMutex);
+        return m_ctx;
+    }
 
     // Returns the session browser for pluginId, creating it on first use.
     // parentHandle is the native handle of the panel's child window (HWND on Windows).
@@ -55,6 +72,7 @@ private:
 
     WebHost* createSession(const std::string& pluginId, Session& s, void* parentHandle, int width, int height);
 
+    mutable std::mutex m_ctxMutex;
     css::uno::Reference<css::uno::XComponentContext> m_ctx;
     std::map<std::string, Session> m_sessions;
 };

@@ -71,6 +71,14 @@ def calc_chains(desktop):
         check("GetValue single cell", [list(r) for r in one.getDataArray()], [[7.0]])
         # empty cells come back as empty strings
         check("GetValue empty cell", [list(r) for r in sheet.getCellRangeByName("F9").getDataArray()], [[""]])
+        # a scalar SetValue fills the range: setDataArray with the scalar repeated to the range size
+        sq = sheet.getCellRangeByName("C3:D4")
+        sq.setDataArray(((7.0, 7.0), (7.0, 7.0)))
+        check("SetValue scalar over C3:D4", [list(r) for r in sq.getDataArray()], [[7.0, 7.0], [7.0, 7.0]])
+        # size cap: the address of a huge range is read without touching its data
+        big = sheet.getCellRangeByName("A1:XFD1048576").getRangeAddress()
+        check("huge range cell count",
+              (big.EndColumn - big.StartColumn + 1) * (big.EndRow - big.StartRow + 1) > 1000000, True)
         # one Undo step: a single setDataArray is undone by one undo()
         um = doc.getUndoManager()
         before = [list(r) for r in rng.getDataArray()]
@@ -98,15 +106,15 @@ def writer_chains(desktop):
         check("GetElementsCount", len(paragraphs), 2)
         # ApiParagraph.GetText(): XTextRange.getString
         check("GetElement(1).GetText", paragraphs[1].getString(), "second")
-        # ApiParagraph.AddText(t): XSimpleText.createTextCursorByRange(paragraph) then insertString(cursor, t, false)
-        c2 = text.createTextCursorByRange(paragraphs[1])
+        # ApiParagraph.AddText(t) appends at the END of the paragraph (ONLYOFFICE): XTextRange.getEnd (read),
+        # XSimpleText.createTextCursorByRange(end), then insertString(cursor, t, false).
+        c2 = text.createTextCursorByRange(paragraphs[1].getEnd())
         text.insertString(c2, "!", False)
         after = []
         en = text.createEnumeration()
         while en.hasMoreElements():
             after.append(en.nextElement().getString())
-        # Where the text lands (start, end or replacing the paragraph) depends on the cursor; record it, do not assume.
-        report("OBSERVED", "paragraphs after AddText('!')", after)
+        check("paragraphs after AddText('!')", after, ["first", "second!"])
         check("paragraph count after AddText", len(after), 2)
     finally:
         doc.close(True)
