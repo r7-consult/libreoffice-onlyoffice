@@ -462,7 +462,7 @@ CommandOutcome CommandEngine::run(const std::string& pluginId, const std::string
     e.deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(m_timeoutMs);
 
     // The page sends a function expression; JSON.stringify keeps the result transferable.
-    const std::string wrapped = "JSON.stringify((" + source + "))";
+    const std::string wrapped = "JSON.stringify((" + source + "\n))"; // newline: a trailing // comment must not swallow the closing parentheses
 
     {
         CommandScope scope;

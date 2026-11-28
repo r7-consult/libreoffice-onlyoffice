@@ -98,7 +98,11 @@ void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::st
     }
     const std::string type = msg.getString("type");
     const JsonValue* idValue = msg.get("id");
-    const long long id = (idValue && idValue->kind == JsonValue::Kind::Number) ? static_cast<long long>(idValue->number) : 0;
+    // The cast of a double outside the range of long long is undefined, so only a sane id is converted.
+    const long long id = (idValue && idValue->kind == JsonValue::Kind::Number && idValue->number > -9e15
+                          && idValue->number < 9e15)
+                             ? static_cast<long long>(idValue->number)
+                             : 0;
 
     const char* needed = type == "executeMethod" ? "document.read"
                          : type == "callCommand" ? "document.edit"

@@ -17,6 +17,7 @@
 #include <com/sun/star/beans/Property.hpp>
 #include <com/sun/star/beans/XPropertySet.hpp>
 #include <com/sun/star/beans/XPropertySetInfo.hpp>
+#include <com/sun/star/reflection/InvocationTargetException.hpp>
 #include <com/sun/star/reflection/ParamInfo.hpp>
 #include <com/sun/star/reflection/ParamMode.hpp>
 #include <com/sun/star/reflection/XIdlClass.hpp>
@@ -300,6 +301,14 @@ std::string BridgeSession::opCall(const std::vector<JsonValue>& args)
     try
     {
         return toJson(target->invoke(Any(obj), params));
+    }
+    catch (const css::reflection::InvocationTargetException& e)
+    {
+        // The reflection layer wraps what the method threw; its own Message is empty, the real one is in TargetException.
+        css::uno::Exception inner;
+        e.TargetException >>= inner;
+        throw std::runtime_error("bridge: " + method + " failed: " +
+                                 rtl::OUStringToOString(inner.Message, RTL_TEXTENCODING_UTF8).getStr());
     }
     catch (const css::uno::Exception& e)
     {

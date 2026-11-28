@@ -51,6 +51,7 @@ const policy = {
     Document: { GetActiveSheet: "read" },
     Sheet: { GetName: "read", SetName: "edit" }
   },
+  props: { name: "edit", child: "read" }, // property access is off unless the policy lists the property (as in C++)
   canRead: true,
   canEdit: true
 };
@@ -134,6 +135,15 @@ t("property names must be identifiers; props map limits names and write access",
   assert.strictEqual(limited.get(1, "name"), "Doc");
   assert.throws(() => limited.set(1, "name", "x"), /property is read only: name/);
   assert.throws(() => limited.get(1, "kind"), /property not allowed: kind/);
+});
+
+t("without a props map every property get and set is refused (fails closed)", () => {
+  const n = makeNative();
+  const noProps = Object.assign({}, policy);
+  delete noProps.props;
+  const b = createBridge(n.native, noProps, 1);
+  assert.throws(() => b.get(1, "name"), /property access is not enabled/);
+  assert.throws(() => b.set(1, "name", "x"), /property access is not enabled/);
 });
 
 t("arguments larger than the limit are refused", () => {

@@ -87,6 +87,14 @@ Any SAL_CALL TestRunner::invoke(const OUString& aFunctionName, const Sequence<An
     {
         throw css::uno::RuntimeException(OUString("TestRunner.run: ") + utf8ToOUString(e.what()), self);
     }
+    catch (const css::uno::Exception&)
+    {
+        throw; // already a UNO exception, the remote bridge can transport it
+    }
+    catch (...)
+    {
+        throw css::uno::RuntimeException(OUString("TestRunner.run: unknown exception"), self);
+    }
     if (!outcome->ok)
         throw css::lang::IllegalArgumentException(OUString("TestRunner.run: ") + utf8ToOUString(outcome->error), self, 0);
     return Any(utf8ToOUString(outcome->resultJson));

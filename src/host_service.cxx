@@ -14,6 +14,8 @@ HostService& HostService::instance()
 
 WebHost* HostService::createSession(const std::string& pluginId, Session& s, void* parentHandle, int width, int height)
 {
+    // Destroy a failed browser first: two web contexts must not use the same data folder at the same time.
+    s.web.reset();
     s.web.reset(createWebHost(parentHandle, s.dataDir));
     if (!s.web)
     {

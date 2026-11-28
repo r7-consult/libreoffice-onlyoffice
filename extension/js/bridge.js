@@ -131,11 +131,12 @@
     // props is a flat map { propertyName: "read" | "edit" } when given. "edit" also allows reads.
     function propertyRule(prop, wanted) {
       if (!PROPERTY_NAME.test(prop)) fail("property name not allowed: " + prop);
-      if (props) {
-        var rule = own(props, prop);
-        if (!rule) fail("property not allowed: " + prop);
-        if (wanted === "edit" && rule !== "edit") fail("property is read only: " + prop);
-      }
+      // Fails closed, like the C++ side (BridgeSession::opGet/opSet refuse every property that is not in
+      // BridgePolicy::props). The host passes no property list yet, so property access is off.
+      if (!props) fail("property access is not enabled: " + prop);
+      var rule = own(props, prop);
+      if (!rule) fail("property not allowed: " + prop);
+      if (wanted === "edit" && rule !== "edit") fail("property is read only: " + prop);
       if (wanted === "read" && !canRead) fail("document.read permission required");
       if (wanted === "edit" && !canEdit) fail("document.edit permission required");
     }

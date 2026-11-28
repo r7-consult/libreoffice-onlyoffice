@@ -59,7 +59,10 @@ private:
 css::uno::Reference<css::awt::XRequestCallback> requestCallback()
 {
     static std::mutex m;
-    static css::uno::Reference<css::awt::XRequestCallback> cached;
+    // Deliberately never destroyed: a static Reference would release UNO objects during library unload, when UNO may
+    // already be shut down. The service lives as long as the process.
+    static css::uno::Reference<css::awt::XRequestCallback>& cached
+        = *new css::uno::Reference<css::awt::XRequestCallback>();
     std::lock_guard<std::mutex> lock(m);
     if (cached.is())
         return cached;

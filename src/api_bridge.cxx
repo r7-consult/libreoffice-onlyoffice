@@ -106,12 +106,7 @@ std::string jsonFromAny(const Any& a)
 {
     double d = 0.0;
     if (a >>= d)
-    {
-        std::ostringstream s;
-        s.precision(17);
-        s << d;
-        return s.str();
-    }
+        return formatJsonNumber(d); // locale independent; NaN and infinity become null
     rtl::OUString ou;
     if (a >>= ou)
         return quoteJson(ou.toUtf8().getStr());
@@ -215,9 +210,10 @@ try
         if (args.array.empty() || args.array[0].kind != JsonValue::Kind::Number)
             throw std::runtime_error("paragraphText needs an index");
         const auto paras = writerParagraphs();
-        const size_t i = static_cast<size_t>(args.array[0].number);
-        if (i >= paras.size())
+        const double n = args.array[0].number;
+        if (!(n >= 0.0) || n >= static_cast<double>(paras.size())) // also rejects NaN; the cast below is then defined
             throw std::runtime_error("paragraph index out of range");
+        const size_t i = static_cast<size_t>(n);
         return quoteJson(paras[i]->getString().toUtf8().getStr());
     }
 
@@ -288,13 +284,22 @@ void endUndoContext(bool rollback)
 
 void lockActiveDocument(bool lock)
 {
+    // The unlock goes to the model that was locked, not to whatever is active by then, and only if the lock worked.
+    static Reference<css::frame::XModel> lockedModel;
     try
     {
-        Reference<css::frame::XModel> model = activeModel();
         if (lock)
+        {
+            Reference<css::frame::XModel> model = activeModel();
             model->lockControllers();
-        else
+            lockedModel = model;
+        }
+        else if (lockedModel.is())
+        {
+            Reference<css::frame::XModel> model = lockedModel;
+            lockedModel.clear();
             model->unlockControllers();
+        }
     }
     catch (...)
     {
