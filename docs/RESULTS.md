@@ -108,3 +108,7 @@ Phase 6 gap re-check: the native "plugin stopped" failure page already exists (`
 | `AddContextMenuItem` | `true` | supported via context-menu path |
 
 Measured shim-growth need (per PLAN_NEXT Phase 5 rule: add only what real plugins call): `GetCurrentWord`, `ReplaceCurrentWord`, `GetImageDataFromSelection`, `UpdateContextMenuItem` are the first candidates, prioritized by which plugin features matter. `AddContextMenuItem` confirms the menu path already works with unmodified plugin call shapes.
+
+## Shim growth slice 1 (2026-12-01): GetCurrentWord / ReplaceCurrentWord
+
+Implemented in `src/document_bridge.cxx` via a caret-anchored `XWordCursor` cloned from the view cursor (the user's selection is not hijacked). Measured live on 25.2.3.2 with `tests/plugins/probe-real` after rebuild/repack/reinstall (`.so` md5 `d33e1b17…` verified in the installed OXT cache): `current_word` `""` on an empty Writer doc (success, no crash), `replace_word` `true`, and Calc/stage1 PASS both. `GetImageDataFromSelection` and `UpdateContextMenuItem` remain the measured gaps for slice 2. Static gate `scripts/run_stage_tests.sh` PASS.

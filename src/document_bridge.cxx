@@ -11,6 +11,7 @@
 #include <com/sun/star/frame/XModel.hpp>
 #include <com/sun/star/text/XTextViewCursorSupplier.hpp>
 #include <com/sun/star/text/XTextViewCursor.hpp>
+#include <com/sun/star/text/XWordCursor.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 #include <com/sun/star/uno/Exception.hpp>
 #include <com/sun/star/uno/Reference.hxx>
@@ -47,6 +48,24 @@ std::string argString(const JsonValue& args, size_t index)
         throw std::runtime_error("expected string argument");
     return args.array[index].str;
 }
+
+// A word cursor anchored at the caret, cloned from the view cursor so moving it does not
+// hijack the user's selection. Throws when the document has no text (e.g. Calc), matching
+// the documented Writer-only behavior of GetSelectedText.
+Reference<css::text::XWordCursor> wordCursorAtCaret(const std::string& sessionKey)
+{
+    Reference<css::text::XTextViewCursor> view = writerCursor(sessionKey);
+    Reference<css::text::XTextRange> caret(view, UNO_QUERY);
+    if (!caret.is())
+        throw std::runtime_error("view cursor is not a text range");
+    Reference<css::text::XTextCursor> cloned = view->getText()->createTextCursorByRange(caret);
+    if (!cloned.is())
+        throw std::runtime_error("cannot clone a cursor at the caret");
+    Reference<css::text::XWordCursor> word(cloned, UNO_QUERY);
+    if (!word.is())
+        throw std::runtime_error("cloned cursor does not support word navigation");
+    return word;
+}
 }
 
 // Function-try-block: a css::uno::Exception does not derive from std::exception, so it is converted here to a
@@ -69,6 +88,22 @@ try
         Reference<css::text::XTextViewCursor> cursor = writerCursor(sessionKey);
         // setString replaces the selection, or inserts at the caret when nothing is selected.
         cursor->setString(utf8ToOUString(text));
+        return "true";
+    }
+    if (name == "GetCurrentWord")
+    {
+        Reference<css::text::XWordCursor> word = wordCursorAtCaret(sessionKey);
+        word->gotoStartOfWord(false);
+        word->gotoEndOfWord(true);
+        return "\"" + jsonEscape(word->getString().toUtf8().getStr()) + "\"";
+    }
+    if (name == "ReplaceCurrentWord")
+    {
+        const std::string text = argString(args, 0);
+        Reference<css::text::XWordCursor> word = wordCursorAtCaret(sessionKey);
+        word->gotoStartOfWord(false);
+        word->gotoEndOfWord(true);
+        word->setString(utf8ToOUString(text));
         return "true";
     }
 #ifdef PH_TEST_HOOKS
