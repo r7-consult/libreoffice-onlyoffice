@@ -1,7 +1,6 @@
-# Full API plan: status of the work that needs no binary
+# Full API plan: status and evidence
 
-Date: 2026-11-28. Tracks `PLAN_FULL_API.md` (revision 3). "No binary" means nothing was compiled, no LibreOffice
-or ONLYOFFICE build was run, and no UNO call was executed.
+Status update 2026-12-01. Tracks `PLAN_FULL_API.md` (revision 3). The inventory, policy, templates, and scripts below remain historical plan work. Linux evidence now includes a compiled `src/webhost_linux.cxx` backend plus measured native, static-hardening, packaging, provisioning, and install/uninstall gates. Live sidebar/renderer/resource/two-document rows remain unverified. This does not constitute a full UNO/API pilot PASS.
 
 ## Done here (source and scripts only)
 
@@ -22,9 +21,9 @@ Existing tests still pass: `tests/test_runtime.js` and `tests/test_api_shim.js` 
 
 | Item | Blocked by | Needs |
 |---|---|---|
-| F3 generic bridge, C++ native primitive | Written, not compiled: `src/bridge_native.cxx`, `src/bridge_convert.cxx`, `src/bridge_native.hxx`. Supports get, set, call and release for scalar, string, enum, interface and sequence values. Refuses structs, Any and out-parameters. Null receiver in call means the document root. Allowlist `extension/js/bridge_allowlist.json` now holds the 15 UNO methods behind the first ten shim methods (see `docs/UNO_MAPPING.md`); `tests/test_allowlist.js` checks them against the IDL tree. Engine: `Asc.bridge` per command (`installBridge`, `extension/js/bridge_boot.js`), `Api` shim unchanged. Compile and fix on the build machine | Sonnet, build machine |
-| F4 conversion layer | Test run (performance budgets) | Sonnet, build machine |
-| F5 headless runner `tests/run_member.py` | Written, not run. The `TestRunner` service (XInvocation, no IDL) is written, not compiled; see `docs/TEST_RUNNER.md`. Needs LibreOffice on the build machine. Test switches compile-time only (PH_TEST_HOOKS, OFF by default) Exit 2 when it cannot run. `PLUGINHOST_API_DIR` override read by the engine (`jsDirectory()`) | Build machine, then the TestRunner service |
+| F3 generic bridge, C++ native primitive | Source is present and the Linux native/static gates pass, but the full bridge/API pilot remains unverified. `src/bridge_native.cxx`, `src/bridge_convert.cxx`, and `src/bridge_native.hxx` support get, set, call and release for scalar, string, enum, interface and sequence values, while refusing structs, Any and out-parameters. The allowlist contains 15 UNO methods behind the first ten shim methods. | Build-machine bridge and pilot evidence |
+| F4 conversion layer | Source/build gates are covered by the current Linux measurements; conversion behavior and performance budgets still need focused runtime evidence. | Build-machine conversion tests |
+| F5 headless runner `tests/run_member.py` | Runner and `TestRunner` service are written. The Linux harness/build gates pass, while live UNO member execution and the ten-card pilot remain unverified. Test switches are compile-time only (`PH_TEST_HOOKS`, OFF by default); exit 2 remains the cannot-run result. | Live LibreOffice/TestRunner evidence |
 | F6 expectations from Document Builder | Running Document Builder (licence now answered: inherited AGPL-3.0, see `docs/LICENSING.md`) | A machine that can run Document Builder, then Sonnet |
 | F8 recipes | Each snippet must be tested | Sonnet, after F5 |
 | D1 sign-off (ADR-002, ADR-003 are Accepted 2026-11-28) | Open questions listed in the ADRs, and the Document Builder licence | The user |

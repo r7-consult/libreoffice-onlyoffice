@@ -1,8 +1,7 @@
 #pragma once
 
 // Platform-neutral browser host used by PluginPanel.
-// Implementations: webhost_win.cxx (WebView2, Windows) and webhost_linux_webkitgtk.cxx
-// (WebKitGTK 4.1, non-Windows). webhost_stub.cxx is the macOS placeholder and is not built on Linux.
+// Implementations: webhost_win.cxx (WebView2) and webhost_linux.cxx (WebKitGTK/X11).
 
 #include <functional>
 #include <string>

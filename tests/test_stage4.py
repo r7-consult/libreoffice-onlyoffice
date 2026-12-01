@@ -11,6 +11,7 @@ import harness  # noqa: E402
 
 
 def run():
+    mark = harness.log_mark()
     office = harness.Office().start()
     ok = False
     try:
@@ -18,8 +19,10 @@ def run():
         harness.select_all_text(doc)
         frame = doc.getCurrentController().getFrame()
         harness.show_sidebar_deck(office, frame, "PluginHostDeck")
-        handshake = harness.wait_for_log(lambda l: "|protocol|handshake|hello" in l, timeout=30)
-        gst = harness.wait_for_log(lambda l: "|plugin-test|gst|" in l and '"abc"' in l, timeout=30)
+        handshake = harness.wait_for_new_log(
+            mark, lambda l: "|protocol|handshake|hello" in l, timeout=30)
+        gst = harness.wait_for_new_log(
+            mark, lambda l: "|plugin-test|gst|" in l and '"abc"' in l, timeout=30)
         print("stage4 handshake:", bool(handshake), " gst:", bool(gst))
         ok = bool(handshake) and bool(gst)
         doc.close(True)

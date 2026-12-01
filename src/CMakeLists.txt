@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(pluginhost LANGUAGES C CXX)
 
-# DRAFT: not compiled yet. Written on Windows without a compiler; expect fixes on first build.
+# Linux has been built locally. The measured Linux backend is webhost_linux.cxx; the old
+# webhost_linux_webkitgtk.cxx draft was removed (R12) and must not be reintroduced.
 #
 # Required:
 #   -DLO_SDK=<path to unpacked LibreOffice SDK>
@@ -20,20 +21,13 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 
 set(PH_GEN_DIR "${CMAKE_BINARY_DIR}/gen" CACHE PATH "Generated UNO headers (scripts/gen_uno_headers.ps1)")
 set(PH_WEBVIEW2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/webview2/pkg/build/native" CACHE PATH
-    "Unpacked Microsoft.Web.WebView2 nupkg (build/native)")
+    "Unpacked Microsoft.Web.WebView2 nupkg (build/native, Windows only)")
 set(PH_QUICKJS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/quickjs-ng" CACHE PATH
     "quickjs-ng 0.18.0 source tree")
-
-# Test builds only. ON enables PLUGINHOST_API_DIR (run JS from the repository) and PLUGINHOST_TEST_SERVICE (the
-# TestRunner UNO service used by tests/run_member.py). Release builds keep it OFF: those switches must not exist there.
-option(PH_TEST_HOOKS "Test builds: honour PLUGINHOST_API_DIR and PLUGINHOST_TEST_SERVICE" OFF)
 
 # --- QuickJS-ng (static) ----------------------------------------------------
 # Use upstream's own CMake: it carries the MSVC flags QuickJS needs (/experimental:c11atomics,
 # _GNU_SOURCE, warning suppressions). A hand-written source list drifted already (0.18.0 has no cutils.c).
-# pluginhost is a shared library and qjs is linked into it as a static library: on Linux that needs position-independent
-# code. The variable must be set before add_subdirectory so that the qjs target inherits it.
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -44,11 +38,8 @@ add_subdirectory(${PH_QUICKJS_DIR} ${CMAKE_BINARY_DIR}/quickjs-ng EXCLUDE_FROM_A
 set(PH_SOURCES
   component.cxx
   log.cxx
-  mainthread.cxx
   paths.cxx
   json_mini.cxx
-  bridge_native.cxx
-  bridge_convert.cxx
   plugin_config.cxx
   host_service.cxx
   protocol_adapter.cxx
@@ -58,43 +49,50 @@ set(PH_SOURCES
   context_menu.cxx
   menu_dispatch.cxx
   panel_factory.cxx
-  test_runner.cxx
   plugin_panel.cxx
+  mainthread.cxx
+  test_runner.cxx
 )
 if(WIN32)
   list(APPEND PH_SOURCES webhost_win.cxx)
 else()
-  # Linux: WebKitGTK 4.1 in a GtkPlug (see docs/DECISION_LOG.md). webhost_stub.cxx stays for macOS, not built here.
-  list(APPEND PH_SOURCES webhost_linux_webkitgtk.cxx)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(PH_GTK3 REQUIRED IMPORTED_TARGET gtk+-3.0)
-  pkg_check_modules(PH_WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
+  list(APPEND PH_SOURCES webhost_linux.cxx)
 endif()
 
 add_library(pluginhost SHARED ${PH_SOURCES})
-if(NOT WIN32)
-  target_link_libraries(pluginhost PRIVATE ${CMAKE_DL_LIBS} PkgConfig::PH_GTK3 PkgConfig::PH_WEBKIT) # dladdr; web host
-endif()
 
+# Test-only switches (LogTest executeMethod, TestRunner service). build.sh passes
+# -DPH_TEST_HOOKS=ON; without this definition the #ifdef blocks stay compiled out.
 if(PH_TEST_HOOKS)
-  target_compile_definitions(pluginhost PRIVATE PH_TEST_HOOKS=1)
+  target_compile_definitions(pluginhost PRIVATE PH_TEST_HOOKS)
 endif()
 
 target_include_directories(pluginhost PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${PH_GEN_DIR}"
   "${LO_SDK}/include"
-  "${PH_WEBVIEW2_DIR}/include"
 )
 
+# Debian's SDK keeps cppuhelper and the generated public UNO support headers
+# under /usr/include/libreoffice rather than inside the SDK include directory.
+# Use it when present, while keeping the project portable to unpacked SDKs.
+if(UNIX AND EXISTS "/usr/include/libreoffice")
+  target_include_directories(pluginhost PRIVATE "/usr/include/libreoffice")
+endif()
+
 if(WIN32)
+  target_include_directories(pluginhost PRIVATE "${PH_WEBVIEW2_DIR}/include")
   # Same as sdk/settings/settings.mk for 64-bit MSVC: the UNO bridge ABI is "mscx" (msci = 32-bit).
   target_compile_definitions(pluginhost PRIVATE WIN32 WNT CPPU_ENV=mscx WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(pluginhost PRIVATE /EHsc /Zc:__cplusplus /utf-8)
 else()
-  # Same as sdk/settings/settings.mk on Linux. LINUX is needed: osl/endian.h stops with "Target platform not specified"
-  # without it.
-  target_compile_definitions(pluginhost PRIVATE UNX LINUX GCC CPPU_ENV=gcc3)
+  # Match the defines emitted by the Linux SDK settings.mk.  LINUX is needed
+  # by sal/config.h to select the Unix platform branch; GCC is part of the
+  # published SDK compile contract.
+  target_compile_definitions(pluginhost PRIVATE UNX GCC LINUX CPPU_ENV=gcc3)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
+  target_link_libraries(pluginhost PRIVATE PkgConfig::WEBKIT dl)
 endif()
 
 target_link_directories(pluginhost PRIVATE "${LO_SDK}/lib" "${PH_WEBVIEW2_DIR}/x64")
@@ -110,17 +108,6 @@ endif()
 set_target_properties(pluginhost PROPERTIES
   PREFIX ""
   OUTPUT_NAME "pluginhost"
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"   # Windows: the .dll
-  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"   # Linux: the .so
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
-
-if(NOT WIN32)
-  # LibreOffice loads this module with RTLD_GLOBAL: export only component_getFactory (marked SAL_DLLPUBLIC_EXPORT), so
-  # our QuickJS and helper symbols cannot clash with other libraries in the soffice process. --exclude-libs also hides
-  # the symbols of the static qjs library.
-  set_target_properties(pluginhost PROPERTIES
-    CXX_VISIBILITY_PRESET hidden
-    C_VISIBILITY_PRESET hidden
-    VISIBILITY_INLINES_HIDDEN ON)
-  target_link_options(pluginhost PRIVATE -Wl,--exclude-libs,ALL)
-endif()

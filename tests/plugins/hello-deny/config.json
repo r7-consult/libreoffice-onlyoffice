@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000002}",
+  "name": "Hello (deny fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": [],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Deny fixture: a declared but empty hostPermissions list gates every call (stage 12)"
+    }
+  ]
+}

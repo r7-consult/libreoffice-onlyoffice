@@ -3,7 +3,7 @@
 #include <com/sun/star/lang/XServiceInfo.hpp>
 #include <com/sun/star/ui/XUIElementFactory.hpp>
 #include <com/sun/star/uno/XComponentContext.hpp>
-#include <cppuhelper/implbase.hxx>
+#include <cppuhelper/implbase2.hxx>
 #include <osl/mutex.hxx>
 #include <rtl/ustring.hxx>
 
@@ -14,7 +14,7 @@ using ::rtl::OUString;
 
 // Creates PluginPanel instances for resource URLs of the form
 // private:resource/toolpanel/org.example.pluginhost/<PanelId>
-class PanelFactory : public cppu::WeakImplHelper<css::ui::XUIElementFactory, css::lang::XServiceInfo>
+class PanelFactory : public cppu::WeakImplHelper2<css::ui::XUIElementFactory, css::lang::XServiceInfo>
 {
 public:
     explicit PanelFactory(const css::uno::Reference<css::uno::XComponentContext>& ctx);

@@ -9,7 +9,7 @@
 #include <com/sun/star/uno/Any.hxx>
 #include <com/sun/star/uno/Exception.hpp>
 #include <com/sun/star/uno/Reference.hxx>
-#include <cppuhelper/implbase.hxx>
+#include <cppuhelper/implbase1.hxx>
 
 #include <chrono>
 #include <condition_variable>
@@ -90,7 +90,7 @@ void runSerial(std::function<void()> fn)
     s_running = false;
 }
 
-class Task : public cppu::WeakImplHelper<css::awt::XCallback>
+class Task : public cppu::WeakImplHelper1<css::awt::XCallback>
 {
 public:
     explicit Task(std::function<void()> fn)

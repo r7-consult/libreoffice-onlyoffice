@@ -17,6 +17,7 @@ import harness  # noqa: E402
 
 
 def run():
+    mark = harness.log_mark()
     office = harness.Office().start()
     results = {}
     try:
@@ -24,8 +25,8 @@ def run():
         frame = doc.getCurrentController().getFrame()
         harness.show_sidebar_deck(office, frame, "PluginHostDeck")
 
-        fill = harness.wait_for_log(lambda l: "|plugin-test|cmd_fill|" in l, timeout=60)
-        timeout = harness.wait_for_log(lambda l: "|plugin-test|cmd_timeout|" in l, timeout=60)
+        fill = harness.wait_for_new_log(mark, lambda l: "|plugin-test|cmd_fill|" in l, timeout=60)
+        timeout = harness.wait_for_new_log(mark, lambda l: "|plugin-test|cmd_timeout|" in l, timeout=60)
 
         ms = None
         if fill:

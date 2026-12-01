@@ -35,7 +35,7 @@
 #include <com/sun/star/sheet/XSpreadsheets.hpp>
 #include <com/sun/star/sheet/XSpreadsheetView.hpp>
 #include <com/sun/star/table/XCellRange.hpp>
-#include <com/sun/star/table/XCellRangeData.hpp>
+#include <com/sun/star/sheet/XCellRangeData.hpp>
 #include <com/sun/star/text/XText.hpp>
 #include <com/sun/star/text/XTextDocument.hpp>
 #include <com/sun/star/text/XTextRange.hpp>
@@ -43,10 +43,13 @@
 #include <com/sun/star/text/XTextViewCursor.hpp>
 #include <com/sun/star/document/XUndoManager.hpp>
 #include <com/sun/star/document/XUndoManagerSupplier.hpp>
+#include <com/sun/star/document/XUndoAction.hpp>
 #include <com/sun/star/frame/XModel.hpp>
 #include <com/sun/star/util/XModifiable.hpp>
 #include <com/sun/star/lang/XServiceInfo.hpp>
 #include <com/sun/star/uno/Exception.hpp>
+#include <com/sun/star/uno/XComponentContext.hpp>
+#include <cppuhelper/implbase1.hxx>
 #include <rtl/ustring.hxx>
 #include <algorithm>
 #include <sstream>
@@ -55,6 +58,9 @@
 
 namespace pluginhost
 {
+// Defined in command_engine.cxx. Set for the command currently running on the main thread.
+extern std::string g_sessionKey;
+
 using css::uno::Any;
 using css::uno::Reference;
 using css::uno::Sequence;
@@ -64,22 +70,45 @@ using css::uno::XInterface;
 
 namespace
 {
-Reference<css::frame::XModel> activeModel()
+// LibreOffice 25.2 writes made through XCellRangeData::setDataArray leave an undo action on the
+// stack that consumes one Undo step but does not revert the values (measured: setDataArray 2x2,
+// um.undo() marks redo possible while A1 keeps the new value). calc.setRange therefore captures the
+// previous block and pushes its own undo action; its undo()/redo() call setDataArray, which writes
+// correctly (only the undo *recording* is broken, not the write path).
+typedef cppu::WeakImplHelper1<css::document::XUndoAction> RangeUndoBase;
+
+class RangeUndoAction final : public RangeUndoBase
 {
-    const auto& ctx = HostService::instance().context();
-    if (!ctx.is())
-        throw std::runtime_error("component context is not set");
-    Reference<css::frame::XDesktop> desktop(
-        ctx->getServiceManager()->createInstanceWithContext("com.sun.star.frame.Desktop", ctx), UNO_QUERY_THROW);
-    Reference<css::frame::XModel> model(desktop->getCurrentComponent(), UNO_QUERY);
+public:
+    RangeUndoAction(const Reference<css::sheet::XCellRangeData>& data,
+                    Sequence<Sequence<Any>> before, Sequence<Sequence<Any>> after)
+        : m_data(data), m_before(std::move(before)), m_after(std::move(after))
+    {
+    }
+
+    rtl::OUString SAL_CALL getTitle() override { return rtl::OUString("Plugin range write"); }
+
+    void SAL_CALL undo() override { m_data->setDataArray(m_before); }
+    void SAL_CALL redo() override { m_data->setDataArray(m_after); }
+
+private:
+    Reference<css::sheet::XCellRangeData> m_data;
+    Sequence<Sequence<Any>> m_before;
+    Sequence<Sequence<Any>> m_after;
+};
+
+// The document bound to this page session. Commands must not follow whichever document is current.
+Reference<css::frame::XModel> sessionModel()
+{
+    Reference<css::frame::XModel> model = HostService::instance().modelFor(g_sessionKey);
     if (!model.is())
-        throw std::runtime_error("no active document");
+        throw std::runtime_error("no document for this plugin session");
     return model;
 }
 
 Reference<css::sheet::XSpreadsheet> sheetByName(const std::string& name)
 {
-    Reference<css::sheet::XSpreadsheetDocument> doc(activeModel(), UNO_QUERY_THROW);
+    Reference<css::sheet::XSpreadsheetDocument> doc(sessionModel(), UNO_QUERY_THROW);
     Reference<css::sheet::XSpreadsheets> sheets = doc->getSheets();
     const rtl::OUString ou = utf8ToOUString(name);
     if (!sheets->hasByName(ou))
@@ -149,7 +178,7 @@ std::string jsonFromAny(const Any& a)
 
 Reference<css::text::XText> writerBody()
 {
-    Reference<css::text::XTextDocument> doc(activeModel(), UNO_QUERY_THROW);
+    Reference<css::text::XTextDocument> doc(sessionModel(), UNO_QUERY_THROW);
     return doc->getText();
 }
 
@@ -173,9 +202,10 @@ std::vector<Reference<css::text::XTextRange>> writerParagraphs()
 // Function-try-block: one top-level handler for every UNO call below. A css::uno::Exception does not derive from
 // std::exception, so it is turned into a std::runtime_error carrying the UNO message. The caller is reached from C
 // code (QuickJS native function) and must see an ordinary C++ exception.
-std::string nativeCall(const std::string& name, const std::string& argsJson)
+std::string nativeCall(const std::string& sessionKey, const std::string& name, const std::string& argsJson)
 try
 {
+    g_sessionKey = sessionKey;
     JsonValue args;
     if (!parseJson(argsJson, args) || !args.isArray())
         throw std::runtime_error("arguments must be a JSON array");
@@ -187,7 +217,7 @@ try
 
     if (name == "calc.activeSheetName")
     {
-        Reference<css::frame::XModel> model = activeModel();
+        Reference<css::frame::XModel> model = sessionModel();
         Reference<css::sheet::XSpreadsheetView> view(model->getCurrentController(), UNO_QUERY_THROW);
         Reference<css::sheet::XSpreadsheet> sheet(view->getActiveSheet(), UNO_QUERY_THROW);
         Reference<css::container::XNamed> named(sheet, UNO_QUERY_THROW);
@@ -198,7 +228,7 @@ try
     {
         Reference<css::table::XCellRange> range = rangeOf(str(0), str(1));
         checkedRangeSize(range); // refuse a huge range before getDataArray allocates it
-        Reference<css::table::XCellRangeData> data(range, UNO_QUERY_THROW);
+        Reference<css::sheet::XCellRangeData> data(range, UNO_QUERY_THROW);
         const Sequence<Sequence<Any>> rows = data->getDataArray();
         std::string out = "[";
         for (sal_Int32 r = 0; r < rows.getLength(); ++r)
@@ -256,8 +286,22 @@ try
         }
         Reference<css::table::XCellRange> target
             = (nRows == size.rows && nCols == size.cols) ? range : range->getCellRangeByPosition(0, 0, nCols - 1, nRows - 1);
-        Reference<css::table::XCellRangeData> data(target, UNO_QUERY_THROW);
+        Reference<css::sheet::XCellRangeData> data(target, UNO_QUERY_THROW);
+        // Undo contract (see RangeUndoAction): capture the block being replaced and record our own
+        // action. Inside an undo context (opened by CommandEngine::run) this keeps the whole command
+        // as one undoable step; outside one, addUndoAction still puts the revert on the stack.
+        const Sequence<Sequence<Any>> before = data->getDataArray();
         data->setDataArray(rows);
+        try
+        {
+            Reference<css::document::XUndoManagerSupplier> undoSupplier(sessionModel(), UNO_QUERY);
+            if (undoSupplier.is())
+                undoSupplier->getUndoManager()->addUndoAction(new RangeUndoAction(data, before, rows));
+        }
+        catch (...)
+        {
+            // The write stands even if the undo bookkeeping fails.
+        }
         return "true";
     }
 
@@ -319,7 +363,7 @@ void beginUndoContext()
     g_commandTitle = "Plugin command #" + std::to_string(++g_commandSeq);
     try
     {
-        Reference<css::document::XUndoManagerSupplier> supplier(activeModel(), UNO_QUERY);
+        Reference<css::document::XUndoManagerSupplier> supplier(sessionModel(), UNO_QUERY);
         if (supplier.is())
             supplier->getUndoManager()->enterUndoContext(utf8ToOUString(g_commandTitle));
     }
@@ -336,7 +380,7 @@ void endUndoContext(bool rollback)
         return;
     try
     {
-        Reference<css::document::XUndoManagerSupplier> supplier(activeModel(), UNO_QUERY);
+        Reference<css::document::XUndoManagerSupplier> supplier(sessionModel(), UNO_QUERY);
         if (!supplier.is())
             return;
         Reference<css::document::XUndoManager> um = supplier->getUndoManager();
@@ -359,7 +403,7 @@ void lockActiveDocument(bool lock)
     {
         if (lock)
         {
-            Reference<css::frame::XModel> model = activeModel();
+            Reference<css::frame::XModel> model = sessionModel();
             model->lockControllers();
             lockedModel = model;
         }
@@ -379,7 +423,7 @@ void recalculateActiveDocument()
 {
     try
     {
-        Reference<css::sheet::XCalculatable> calc(activeModel(), UNO_QUERY);
+        Reference<css::sheet::XCalculatable> calc(sessionModel(), UNO_QUERY);
         if (calc.is())
             // calculate() recalculates only dirty cells (XCalculatable.idl). calculateAll() would recalculate every
             // cell of the document after each plugin command, which is needlessly slow on large documents.
@@ -398,7 +442,7 @@ css::uno::Reference<css::uno::XInterface> activeDocumentRoot()
 {
     try
     {
-        return css::uno::Reference<css::uno::XInterface>(activeModel());
+        return css::uno::Reference<css::uno::XInterface>(sessionModel());
     }
     catch (...)
     {

@@ -1,11 +1,16 @@
 #pragma once
 
-// Owns plugin browser sessions. A session outlives the sidebar panel that shows it:
-// PluginPanel attaches the session to its native window and detaches it when the
-// panel is destroyed. The page is not reloaded on detach or reattach (stage 3).
+// Owns plugin browser sessions for the life of the process.
+//
+// A session is kept while the panel is hidden (detach) and shown again on the same page on reattach.
+// A browser whose page cannot be shown fails its session; the next acquire rebuilds it while the
+// SessionBudget allows, then drops the session so the next attach starts a fresh one.
 
+#include "session_budget.hxx"
 #include "webhost.hxx"
 
+#include <com/sun/star/frame/XFrame.hpp>
+#include <com/sun/star/frame/XModel.hpp>
 #include <com/sun/star/uno/XComponentContext.hpp>
 
 #include <map>
@@ -20,6 +25,10 @@ class HostService
 {
 public:
     static HostService& instance();
+
+    // pluginId|document. A saved model uses its URL. An unsaved model keeps one pointer token for its life.
+    static std::string sessionKeyFor(const css::uno::Reference<css::frame::XFrame>& frame, const std::string& pluginId);
+    static bool splitSessionKey(const std::string& sessionKey, std::string& pluginId, std::string& documentToken);
 
     // Must be called once from the component factory with the component context.
     // Thread-safe: context() is read from remote and main threads. It returns a copy.
@@ -41,18 +50,25 @@ public:
         return m_ctx;
     }
 
-    // Returns the session browser for pluginId, creating it on first use.
+    // Returns the session browser for sessionKey, creating it on first use. Null when the browser could
+    // not be created or the session is closed after repeated load failures.
     // parentHandle is the native handle of the panel's child window (HWND on Windows).
-    WebHost* acquire(const std::string& pluginId, void* parentHandle, const std::string& pageUrl,
-                     const std::string& dataDir, const std::string& installDir, int width, int height);
+    // pluginId is the package id used for config and the virtual host. model is the document
+    // that later commands must edit, including when another document is active.
+    WebHost* acquire(const std::string& sessionKey, const std::string& pluginId, void* parentHandle,
+                     const std::string& pageUrl, const std::string& dataDir, const std::string& installDir,
+                     const css::uno::Reference<css::frame::XModel>& model, int width, int height);
 
     // Hides the browser and parks it in a hidden window. The page keeps running.
-    void release(const std::string& pluginId);
+    void release(const std::string& sessionKey);
 
-    WebHost* find(const std::string& pluginId);
+    WebHost* find(const std::string& sessionKey);
 
-    // Called by the browser when its renderer process failed (stage 7).
-    void markFailed(const std::string& pluginId);
+    // Document bound when the session was created. Empty when the session or model is gone.
+    css::uno::Reference<css::frame::XModel> modelFor(const std::string& sessionKey) const;
+
+    // Called by the browser when its page could not be loaded after recovery (stage 7).
+    void markFailed(const std::string& sessionKey);
 
     // Plugin ids of sessions created so far (for logs and tests).
     std::vector<std::string> pluginIds() const;
@@ -66,11 +82,13 @@ private:
         std::string pageUrl;
         std::string dataDir;
         std::string installDir; // served at https://<id>.plugin.invalid/ when the host supports it
-        bool failed = false;
-        int createCount = 0;
+        std::string pluginId; // package id; the map key also contains the document token
+        css::uno::Reference<css::frame::XModel> model;
+        SessionBudget budget;
+        int createCount = 0; // for logs
     };
 
-    WebHost* createSession(const std::string& pluginId, Session& s, void* parentHandle, int width, int height);
+    WebHost* createSession(const std::string& sessionKey, Session& s, void* parentHandle, int width, int height);
 
     mutable std::mutex m_ctxMutex;
     css::uno::Reference<css::uno::XComponentContext> m_ctx;

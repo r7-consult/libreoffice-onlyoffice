@@ -8,6 +8,6 @@
 
 namespace pluginhost
 {
-// argsJson is a JSON array text, e.g. ["text"].
-std::string callDocumentMethod(const std::string& name, const std::string& argsJson);
+// argsJson is a JSON array text, e.g. ["text"]. sessionKey selects the bound document.
+std::string callDocumentMethod(const std::string& sessionKey, const std::string& name, const std::string& argsJson);
 }

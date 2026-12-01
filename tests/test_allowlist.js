@@ -7,8 +7,13 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 
-const LO_SRC = process.env.LO_SRC || "C:\\Oracle\\lo";
-const ROOTS = [path.join(LO_SRC, "offapi"), path.join(LO_SRC, "udkapi")];
+const LO_SRC = process.env.LO_SRC;
+const ROOTS = LO_SRC ? [path.join(LO_SRC, "offapi"), path.join(LO_SRC, "udkapi")] : [];
+
+if (!LO_SRC) {
+  console.log("test_allowlist: SKIPPED, LO_SRC not set");
+  process.exit(0);
+}
 
 if (!fs.existsSync(ROOTS[0]) && !fs.existsSync(ROOTS[1])) {
   console.log("test_allowlist: SKIPPED, no LibreOffice IDL tree at " + LO_SRC);

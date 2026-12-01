@@ -1,6 +1,6 @@
 // macOS placeholder. Returns no browser, so the panel logs "webhost|unavailable"
 // and the plugin is not shown. Not built on Linux: Linux uses WebKitGTK 4.1 in
-// src/webhost_linux_webkitgtk.cxx (compiled on non-Windows; see CMakeLists.txt).
+// src/webhost_linux.cxx (see CMakeLists.txt).
 //
 // Planned macOS implementation (not written, see docs/TEST_MATRIX_LINUX_MACOS.md):
 //   macOS: WKWebView attached to the NSView* of systemchildwindow.

@@ -1,6 +1,6 @@
 # Spike: embedding the web view on Linux
 
-Status: written on 2026-11-28, **not run**. It needs a Linux machine with a desktop session and LibreOffice.
+Status: **partially measured** on 2026-11-29 with LibreOffice 25.2.3.2 under Xvfb and Weston/XWayland.
 It answers one question: can WebKitGTK be shown inside a LibreOffice sidebar panel, and by which route?
 
 Background (verified in the LibreOffice source, see `docs/REVIEW_2026-11-28.md`): on Linux the UNO API returns only an
@@ -33,6 +33,25 @@ Copy the `RESULT` lines and the visual answers here (one row per front end).
 | gen / X11 | | | | | |
 | gtk3 / native Wayland | | | | | |
 
+Measured result from the available Linux environment:
+
+| Front end | XID obtained | xwininfo sees it | Plug embedded | Page visible | Notes |
+|---|---|---|---|---|---|
+| gtk3 / X11 via Xvfb | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; relocated LibreOffice 25.2.3.2 returned `child XID none`. |
+| gtk3 / XWayland | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; relocated LibreOffice 25.2.3.2 returned `child XID none`. |
+
+The `kf5`/`qt5` front ends were not installed, so the Qt/KDE path remains unmeasured. Native Wayland and
+GTK4 are also unmeasured. These runs do not settle the general embedding decision, but they independently
+show that the current `systemchildwindow` handle path does not provide an XID in the tested GTK3 sessions.
+The compiled host therefore uses an undocked window for that measured case. It is not clipped to the
+sidebar. The probe classifies handles as `a-no-handle`, `b-integer`, or `c-systemdependentxwindow` and
+may plug only a child window of the last class.
+
+A later live Calc run on display `:0` (log `/tmp/pluginhost-live.log`, 11:04) did receive a child XID.
+`GtkPlug` rejected it (`parent is not a GtkSocket`), then the same WebKit view loaded in a top-level
+window: `webhost|ready|mode=floating`, handshake, and `webhost|loaded`. `xwininfo -root -tree` mapped
+`Plugin Host` at `200x851+10+45`. That window is not clipped to the sidebar.
+
 ## Decision table
 
 | Result | Meaning | Next step |
@@ -42,7 +61,7 @@ Copy the `RESULT` lines and the visual answers here (one row per front end).
 | Not visible anywhere, but XID exists | Window exists, embedding refused | Core patch exposing the toolkit widget (`pWidget`), or a separate floating window as an interim |
 | No XID (Wayland only) | Handle API gives nothing | Run LibreOffice on X11 (XWayland) as a requirement, or core patch |
 
-Limit of this spike: `plug_webkit.py` embeds from a **separate process**, while `src/webhost_linux_webkitgtk.cxx` currently
+Limit of this spike: `plug_webkit.py` embeds from a **separate process**, while `src/webhost_linux.cxx` currently
 embeds **inside** soffice. A visible page here proves the out-of-process design (option b in
 `REVIEW_2026-11-28.md` 9.3) and says nothing about GTK inside a Qt-based soffice. A third route, linking LibreOffice's
 `vcl` to reach the GTK widget, needs no spike but ties the extension to one LibreOffice build.

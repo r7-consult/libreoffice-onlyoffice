@@ -25,22 +25,12 @@ using css::uno::UNO_QUERY;
 
 namespace
 {
-// The Writer view cursor of the active document. Its selection is the user's selection.
-Reference<css::text::XTextViewCursor> activeWriterCursor()
+// The Writer view cursor of the document bound to this page session.
+Reference<css::text::XTextViewCursor> writerCursor(const std::string& sessionKey)
 {
-    const auto& ctx = HostService::instance().context();
-    if (!ctx.is())
-        throw std::runtime_error("component context is not set");
-
-    Reference<css::lang::XMultiComponentFactory> smgr = ctx->getServiceManager();
-    Reference<css::frame::XDesktop> desktop(
-        smgr->createInstanceWithContext("com.sun.star.frame.Desktop", ctx), UNO_QUERY);
-    if (!desktop.is())
-        throw std::runtime_error("no desktop");
-
-    Reference<css::frame::XModel> model(desktop->getCurrentComponent(), UNO_QUERY);
+    Reference<css::frame::XModel> model = HostService::instance().modelFor(sessionKey);
     if (!model.is())
-        throw std::runtime_error("no active document");
+        throw std::runtime_error("no document for this plugin session");
     Reference<css::frame::XController> controller = model->getCurrentController();
     Reference<css::text::XTextViewCursorSupplier> supplier(controller, UNO_QUERY);
     if (!supplier.is())
@@ -61,7 +51,7 @@ std::string argString(const JsonValue& args, size_t index)
 
 // Function-try-block: a css::uno::Exception does not derive from std::exception, so it is converted here to a
 // std::runtime_error that the caller (reached from C code) can handle.
-std::string callDocumentMethod(const std::string& name, const std::string& argsJson)
+std::string callDocumentMethod(const std::string& sessionKey, const std::string& name, const std::string& argsJson)
 try
 {
     JsonValue args;
@@ -70,13 +60,13 @@ try
 
     if (name == "GetSelectedText")
     {
-        Reference<css::text::XTextViewCursor> cursor = activeWriterCursor();
+        Reference<css::text::XTextViewCursor> cursor = writerCursor(sessionKey);
         return "\"" + jsonEscape(cursor->getString().toUtf8().getStr()) + "\"";
     }
     if (name == "PasteText")
     {
         const std::string text = argString(args, 0);
-        Reference<css::text::XTextViewCursor> cursor = activeWriterCursor();
+        Reference<css::text::XTextViewCursor> cursor = writerCursor(sessionKey);
         // setString replaces the selection, or inserts at the caret when nothing is selected.
         cursor->setString(utf8ToOUString(text));
         return "true";

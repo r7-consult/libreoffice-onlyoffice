@@ -7,9 +7,10 @@
 #include <com/sun/star/ui/XSidebarPanel.hpp>
 #include <com/sun/star/ui/XToolPanel.hpp>
 #include <com/sun/star/ui/XUIElement.hpp>
+#include <com/sun/star/document/XDocumentEventListener.hpp>
 #include <com/sun/star/uno/XComponentContext.hpp>
 #include <cppuhelper/basemutex.hxx>
-#include <cppuhelper/compbase.hxx>
+#include <cppuhelper/compbase3.hxx>
 #include <osl/mutex.hxx>
 #include <rtl/ustring.hxx>
 
@@ -17,13 +18,15 @@
 
 namespace pluginhost
 {
+class DeferListener;
+
 // SDK builds (no LIBO_INTERNAL_ONLY) have no global OUString: only rtl::OUString exists (rtl/ustring.hxx).
 using ::rtl::OUString;
 
 // A sidebar panel with one native child window (systemchildwindow).
 // The window hosts the plugin browser owned by HostService (stage 2-3).
 class PluginPanel : private cppu::BaseMutex,
-                    public cppu::WeakComponentImplHelper<css::ui::XUIElement, css::ui::XToolPanel, css::ui::XSidebarPanel>
+                     public cppu::WeakComponentImplHelper3<css::ui::XUIElement, css::ui::XToolPanel, css::ui::XSidebarPanel>
 {
 public:
     PluginPanel(const css::uno::Reference<css::uno::XComponentContext>& ctx,
@@ -51,6 +54,9 @@ protected:
 
 private:
     void attachPlugin(const css::uno::Reference<css::awt::XWindow>& xChild, sal_Int32 width, sal_Int32 height);
+    // Creation is deferred until the document has finished initialising: the first WebKit page load
+    // inside LibreOffice's document-load stack aborts the web process (see docs/REVIEW_2026-12-01.md).
+    void finishAttach();
 
     css::uno::Reference<css::uno::XComponentContext> m_xContext;
     css::uno::Reference<css::awt::XWindow> m_xWindow;
@@ -58,6 +64,18 @@ private:
     OUString m_sResourceURL;
     css::uno::Reference<css::awt::XWindowListener> m_xResizeListener;
     std::string m_pluginId;
+    std::string m_sessionKey;
+    css::uno::Reference<css::awt::XWindow> m_xChild;
+    css::uno::Reference<css::document::XDocumentEventListener> m_xDefer;
+    sal_Int32 m_childWidth = 0;
+    sal_Int32 m_childHeight = 0;
+    unsigned long m_fallbackId = 0;
+    DeferListener* m_deferRaw = nullptr;
     bool m_attached = false;
+    bool m_attaching = false;
+    friend class DeferListener;
+#if defined(__linux__)
+    static int onDeferFallback(void* data);
+#endif
 };
 }

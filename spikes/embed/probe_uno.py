@@ -9,7 +9,35 @@ It prints one RESULT line per question and a final VERDICT. Nothing is changed i
 Needs: python3-uno, x11-utils (xwininfo, xprop); for --plug also python3-gi and gir1.2-webkit2-4.1.
 """
 import os, subprocess, sys, time
-import uno
+
+
+def _load_uno():
+    """Load UNO from the locations used by distro LibreOffice installs."""
+    # Prefer an explicitly supplied/relocated LibreOffice program directory.
+    # Its UNO Python module must match the running soffice ABI; importing the
+    # distro module first can connect successfully and then dispose the URP
+    # bridge when talking to another LibreOffice release.
+    explicit = [path for path in os.environ.get("PLUGINHOST_LO_PROGRAM", "").split(os.pathsep) if path]
+    candidates = explicit or [
+        "/usr/lib/libreoffice/program",
+        "/usr/lib/python3/dist-packages",
+    ]
+    # Insert in reverse because each path is prepended.  When a relocated
+    # runtime is selected, do not add distro fallbacks ahead of it.
+    for path in reversed(candidates):
+        if path not in sys.path and os.path.isdir(path):
+            sys.path.insert(0, path)
+    try:
+        import uno  # type: ignore
+    except ModuleNotFoundError as exc:
+        raise SystemExit(
+            "UNO Python module not found; set PYTHONPATH to the LibreOffice "
+            "python and program directories"
+        ) from exc
+    return uno
+
+
+uno = _load_uno()
 from com.sun.star.beans import PropertyValue
 from com.sun.star.awt import Rectangle, WindowDescriptor
 from com.sun.star.awt.WindowClass import SIMPLE
@@ -20,6 +48,15 @@ SYSTEM_XWINDOW = 2  # css::lang::SystemDependent::SYSTEM_XWINDOW
 
 def result(key, value):
     print("RESULT %-22s %s" % (key, value), flush=True)
+
+
+def classify_handle(handle):
+    xid = getattr(handle, "WindowHandle", 0)
+    if xid:
+        return "c-systemdependentxwindow", xid
+    if isinstance(handle, int) and handle:
+        return "b-integer", handle
+    return "a-no-handle", 0
 
 
 def run(cmd):
@@ -49,6 +86,7 @@ def main():
     if pid:
         maps = run(["grep", "-o", "libvclplug_[a-z0-9]*", "/proc/%s/maps" % pid]).split()
         result("vcl backend", sorted(set(maps)) or "unknown")
+    result("display", os.environ.get("DISPLAY", "unknown"))
     result("session type", os.environ.get("XDG_SESSION_TYPE", "unknown"))
 
     frame = doc.CurrentController.Frame
@@ -65,10 +103,15 @@ def main():
     child.setVisible(True)
     time.sleep(1)
 
-    handle = child.getWindowHandle(uno.ByteSequence(b"\0" * 16), SYSTEM_XWINDOW)
-    xid = getattr(handle, "WindowHandle", 0)
+    process_id = uno.ByteSequence(b"\0" * 16)
+    parent_kind, parent_xid = classify_handle(parent.getWindowHandle(process_id, SYSTEM_XWINDOW))
+    child_kind, xid = classify_handle(child.getWindowHandle(process_id, SYSTEM_XWINDOW))
+    result("parent class", parent_kind)
+    result("parent XID", hex(parent_xid) if parent_xid else "none")
+    result("child class", child_kind)
     result("child XID", hex(xid) if xid else "none")
     if not xid:
+        result("RESULT DECISION", "a-no-handle: do not plug; the host uses an undocked window")
         result("VERDICT", "no X11 handle: native Wayland or no systemchildwindow; the host needs the core patch or a Qt front end")
         return 2
 
@@ -80,6 +123,9 @@ def main():
     result("owner", "XID belongs to soffice itself" if same_process else "owner pid not reported (child windows often carry none)")
 
     if "--plug" in sys.argv:
+        if child_kind != "c-systemdependentxwindow":
+            result("RESULT DECISION", "refuse plug: only a child systemdependentxwindow may be used")
+            return 2
         t0 = time.time()
         p = subprocess.run([sys.executable, os.path.join(HERE, "plug_webkit.py"), str(xid)], capture_output=True, text=True, timeout=60)
         print(p.stdout, end="")
@@ -88,6 +134,7 @@ def main():
         result("ask the tester", "Was a page ('SPIKE OK') visible INSIDE the Writer window while the plug ran? Did it resize/steal focus?")
     else:
         result("next", "re-run with --plug to test a WebKitGTK GtkPlug on this XID")
+    result("RESULT DECISION", "c-systemdependentxwindow: child XID may be plugged; never plug the parent XID")
     result("VERDICT", "XID obtained; judge embedding by the --plug run (visual) and the notes in docs/SPIKE_EMBEDDING.md")
     return 0
 

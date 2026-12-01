@@ -1,5 +1,7 @@
 # Prompt for the coding agent on the Linux host
 
+> **Supersession note (2026-12-01):** This prompt’s historical claim that nothing had been compiled, packaged, installed, or run is superseded by the measured Linux evidence in `docs/RESULTS.md`. The active compiled backend is `src/webhost_linux.cxx`. Native, static-hardening, packaging, provisioning, and install/uninstall gates have measured PASS results. Sidebar docking, live renderer/resource failure classification, and two-document isolation remain unverified. Keep the step instructions and historical details below for any still-open evidence work.
+
 Copy everything below the line into the agent (for example Claude Code started in the repository folder).
 
 ---
@@ -7,9 +9,7 @@ Copy everything below the line into the agent (for example Claude Code started i
 You are working on **plugin-host**, a LibreOffice extension that runs ONLYOFFICE-style plugins: an HTML page in a
 WebKitGTK view in the sidebar, plus plugin commands run in an embedded QuickJS-ng engine that calls UNO through a
 policy-checked bridge. Repository: `https://github.com/r7-consult/libreoffice-onlyoffice.git`, branch
-`plugin-host-draft`. The code was written on Windows **without a compiler**: nothing has ever been compiled, packed,
-installed or run. Your job is to produce the first real evidence on Linux, in a fixed order, and fix only what blocks
-each step.
+`plugin-host-draft`. This document preserves the original Windows-era execution plan. Current Linux evidence is recorded in `docs/RESULTS.md`: `src/webhost_linux.cxx` is the active compiled backend, and native, static-hardening, packaging, provisioning, and install/uninstall gates have measured PASS results. Sidebar docking, live renderer/resource failure classification, and two-document isolation remain unverified. Use the fixed order below for still-open evidence work and fix only what blocks each step.
 
 ## Read first (in this order)
 
@@ -80,7 +80,7 @@ bash scripts/gen_uno_headers.sh        # build.sh says if the SDK already ships 
 PH_TEST_HOOKS=ON bash scripts/build.sh
 ```
 
-Expected output: `build/bin/pluginhost.so`. Expect most compile errors in `src/webhost_linux_webkitgtk.cxx`: its
+Expected output: `build/bin/pluginhost.so`. Historical note: `src/webhost_linux_webkitgtk.cxx` (removed R12) carried most compile errors: its
 WebKitGTK and libsoup calls were never checked against headers. The code uses LibreOffice SDK mode (not
 `LIBO_INTERNAL_ONLY`): no brace-initialised `Sequence`, explicit `::rtl::OUString`, no implicit `Reference` up-casts.
 Then check the exports: `nm -D --defined-only build/bin/pluginhost.so | grep component_` must list

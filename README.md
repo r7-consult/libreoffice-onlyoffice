@@ -7,12 +7,7 @@ prepared for a Linux host.
 
 ## Status
 
-Nothing has been compiled or run yet. The C++ sources, the CMake files and the build and test scripts are written
-but not verified: there is no LibreOffice SDK build, no run inside LibreOffice, and no UNO call has been executed.
-The JavaScript parts (the runtime, the `Api` shim and the bridge boot code) are tested with Node.js only. The
-Linux host (WebKitGTK 4.1 web view) is written but not built, and the embedding under the LibreOffice gtk3 VCL
-plugin is unverified. The goal of the current phase is a hand-off to a Linux host, which compiles the full code,
-runs the tests and records the results in `docs/RESULTS.md`.
+The measured Linux work includes static/runtime-hardening checks, native syntax and CMake/Ninja build gates, packaging, and isolated LibreOffice provisioning/install/uninstall checks. The compiled owner is `src/webhost_linux.cxx`; the separate WebKitGTK draft is not compiled. Live LibreOffice sidebar docking, renderer/resource classification, and two-document isolation remain unverified, while historical undocked fallback rendering and window reuse are recorded in `docs/RESULTS.md`. The JavaScript parts (the runtime, the `Api` shim and the bridge boot code) are tested with Node.js.
 
 ## Key documents
 

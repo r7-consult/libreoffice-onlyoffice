@@ -1,11 +1,11 @@
-"""Stage 7 gate (draft): a renderer failure does not take LibreOffice down, and the plugin restarts.
+"""Stage 7 gate: a renderer crash is recovered once, then reported in the panel.
 
-Steps:
-  1. open Writer, show the plugin deck, wait for webhost|created|...|count=1;
-  2. kill the WebView2 processes whose --user-data-dir is this plugin's data folder;
-  3. expect "webhost|renderer_failed" in the log and LibreOffice still answering UNO;
-  4. switch decks away and back: expect "webhost|created|...|count=2" (restart).
-Uses PowerShell for the process list because the browser processes are not children of soffice's UNO API.
+Linux (WebKitGTK): kill the WebKitWebProcess descendants of soffice.
+  1. plugin loads (one `webhost|created`);
+  2. first kill -> `webhost|process-terminated`, `webhost|renderer-reload`, then `webhost|loaded`;
+  3. second kill -> `webhost|recovery-exhausted` and `webhost|failure-page` (visible message, not a blank view);
+  4. LibreOffice still answers UNO and no second `webhost|created` appeared.
+Windows (WebView2) keeps the process-list branch, but the pass condition is the same.
 """
 import os
 import subprocess
@@ -16,7 +16,35 @@ sys.path.insert(0, os.path.dirname(__file__))
 import harness  # noqa: E402
 
 
-def kill_plugin_webview_processes():
+def _ps():
+    out = subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True, text=True, timeout=30)
+    rows = []
+    for line in out.stdout.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+            rows.append((int(parts[0]), int(parts[1]), parts[2]))
+    return rows
+
+
+def kill_linux_web_processes(root_pid):
+    children = {}
+    for pid, ppid, args in _ps():
+        children.setdefault(ppid, []).append((pid, args))
+    killed, stack = [], [root_pid]
+    while stack:
+        for pid, args in children.get(stack.pop(), []):
+            if "WebKitWebProcess" in args:
+                killed.append(pid)
+            stack.append(pid)
+    for pid in killed:
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
+    return killed
+
+
+def kill_windows_webview_processes():
     script = (
         "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | "
         "Where-Object { $_.CommandLine -like '*PluginHost*data*' } | "
@@ -28,29 +56,48 @@ def kill_plugin_webview_processes():
 
 
 def run():
+    mark = harness.log_mark()
     office = harness.Office().start()
     ok = False
     try:
         doc = office.new_document("writer")
         frame = doc.getCurrentController().getFrame()
         harness.show_sidebar_deck(office, frame, "PluginHostDeck")
-        first = harness.wait_for_log(lambda l: "|webhost|created|" in l and "count=1" in l, timeout=30)
-        if not first:
+        if not harness.wait_for_new_log(
+                mark, lambda l: "|webhost|created|" in l and "count=1" in l, timeout=30):
             print("stage7: plugin never started")
             return False
+        if not harness.wait_for_new_log(mark, lambda l: "|webhost|loaded" in l, timeout=30):
+            print("stage7: plugin page never loaded")
+            return False
 
-        killed = kill_plugin_webview_processes()
-        print("stage7 killed processes:", killed)
-        failed = harness.wait_for_log(lambda l: "|webhost|renderer_failed" in l, timeout=30)
+        first_kill_mark = harness.log_mark()
+        kill = kill_windows_webview_processes if os.name == "nt" else \
+            (lambda: kill_linux_web_processes(office.proc.pid))
+        killed1 = kill()
+        print("stage7 killed:", killed1)
+        terminated = harness.wait_for_new_log(
+            first_kill_mark, lambda l: "|webhost|process-terminated" in l, timeout=30)
+        reloaded = harness.wait_for_new_log(
+            first_kill_mark, lambda l: "|webhost|renderer-reload" in l, timeout=30)
+        recovered = harness.wait_for_new_log(
+            first_kill_mark, lambda l: "|webhost|loaded" in l, timeout=45)
 
-        alive = doc.getText() is not None  # LibreOffice still answers UNO
-        harness.show_sidebar_deck(office, frame, "PropertyDeck")
-        time.sleep(1)
-        harness.show_sidebar_deck(office, frame, "PluginHostDeck")
-        restarted = harness.wait_for_log(lambda l: "|webhost|created|" in l and "count=2" in l, timeout=30)
+        second_kill_mark = harness.log_mark()
+        killed2 = kill()
+        print("stage7 killed again:", killed2)
+        exhausted = harness.wait_for_new_log(
+            second_kill_mark, lambda l: "|webhost|recovery-exhausted" in l, timeout=45)
+        page = harness.wait_for_new_log(
+            second_kill_mark, lambda l: "|webhost|failure-page" in l, timeout=30)
 
-        print("stage7 failed:", bool(failed), " alive:", alive, " restarted:", bool(restarted))
-        ok = bool(killed) and bool(failed) and alive and bool(restarted)
+        alive = doc.getText() is not None
+        created = [l for l in harness.read_log_lines()[mark:] if "|webhost|created|" in l]
+        ok = (bool(killed1) and bool(killed2) and bool(terminated) and bool(reloaded)
+              and bool(recovered) and bool(exhausted) and bool(page) and alive and len(created) == 1)
+        print("stage7 terminated:", bool(terminated), "reloaded:", bool(reloaded),
+              "recovered:", bool(recovered), "exhausted:", bool(exhausted),
+              "failure-page:", bool(page), "alive:", alive, "created:", len(created))
         doc.close(True)
     finally:
         office.stop()

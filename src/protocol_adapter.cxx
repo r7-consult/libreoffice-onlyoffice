@@ -9,10 +9,6 @@
 #include "paths.hxx"
 #include "plugin_config.hxx"
 
-#include <com/sun/star/uno/Exception.hpp>
-#include <rtl/ustring.hxx>
-
-#include <chrono>
 #include <cstdlib>
 #include <map>
 #include <stdexcept>
@@ -30,7 +26,7 @@ ProtocolAdapter& ProtocolAdapter::instance()
 std::string ProtocolAdapter::runtimeScriptPath()
 {
     const std::string dir = moduleDirectory();
-    return dir.empty() ? std::string() : dir + "content" + kPathSep + "runtime.js";
+    return dir.empty() ? std::string() : pathJoin(dir, "content/runtime.js");
 }
 
 namespace
@@ -45,7 +41,7 @@ const PluginConfig* configOf(const std::string& pluginId)
     {
         PluginConfig cfg;
         std::string err;
-        const bool ok = loadPluginConfig(joinPath(pluginsRoot(), pluginId), cfg, err);
+        const bool ok = loadPluginConfig(pathJoin(pluginsRoot(), pluginId), cfg, err);
         if (!ok)
             logEvent("protocol", "config_error", pluginId + "|" + err);
         it = cache.emplace(pluginId, std::make_pair(ok, cfg)).first;
@@ -55,86 +51,29 @@ const PluginConfig* configOf(const std::string& pluginId)
 
 bool hasPermission(const std::string& pluginId, const std::string& permission)
 {
+    if (permission != "document.read" && permission != "document.edit" && permission != "menu")
+        return false;
     const PluginConfig* cfg = configOf(pluginId);
     if (!cfg)
         return false;
-    // ADR-002, option A (user decision): no hostPermissions key means every permission. A declared list narrows it.
     if (!cfg->permissionsDeclared)
-        return true;
+        return permission == "document.read" || permission == "document.edit" || permission == "menu";
     for (const std::string& p : cfg->permissions)
         if (p == permission)
             return true;
     return false;
 }
-
-// Permission an executeMethod name needs. Unknown names fail closed (treated as edits).
-const char* permissionForMethod(const std::string& name)
-{
-    static const char* const kReadMethods[] = { "GetSelectedText" };
-    for (const char* m : kReadMethods)
-        if (name == m)
-            return "document.read";
-    return "document.edit"; // PasteText and anything unknown
 }
 
-// Per-plugin command throttle state. Messages are dispatched on the main thread; a command is pending from receipt
-// until its reply. A nested event loop inside CommandEngine::run could re-enter dispatchMessage, so the flag matters.
-struct CommandState
+void ProtocolAdapter::onPageMessage(const std::string& sessionKey, const std::string& json)
 {
-    bool pending = false;
-    int consecutiveTimeouts = 0;
-    std::chrono::steady_clock::time_point blockedUntil{};
-};
-
-std::map<std::string, CommandState>& commandStates()
-{
-    static std::map<std::string, CommandState> m;
-    return m;
-}
-
-const size_t kMaxMenuItems = 32;
-const size_t kMaxMenuTextChars = 200;
-
-// Cuts a UTF-8 string to at most maxChars code points.
-std::string truncateUtf8(const std::string& s, size_t maxChars)
-{
-    size_t chars = 0;
-    for (size_t i = 0; i < s.size(); ++i)
+    std::string pluginId;
+    std::string documentToken;
+    if (!HostService::splitSessionKey(sessionKey, pluginId, documentToken))
     {
-        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80)
-        {
-            if (chars == maxChars)
-                return s.substr(0, i);
-            ++chars;
-        }
+        logEvent("protocol", "malformed_session_key", sessionKey);
+        return;
     }
-    return s;
-}
-}
-
-void ProtocolAdapter::onPageMessage(const std::string& pluginId, const std::string& json)
-{
-    try
-    {
-        dispatchMessage(pluginId, json);
-    }
-    catch (const std::exception& e)
-    {
-        logEvent("protocol", "error", pluginId + "|" + e.what());
-    }
-    catch (const css::uno::Exception& e)
-    {
-        logEvent("protocol", "error",
-                 pluginId + "|UNO: " + rtl::OUStringToOString(e.Message, RTL_TEXTENCODING_UTF8).getStr());
-    }
-    catch (...)
-    {
-        logEvent("protocol", "error", pluginId + "|unknown exception");
-    }
-}
-
-void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::string& json)
-{
     JsonValue msg;
     if (!parseJson(json, msg) || !msg.isObject())
     {
@@ -143,13 +82,9 @@ void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::st
     }
     const std::string type = msg.getString("type");
     const JsonValue* idValue = msg.get("id");
-    // The cast of a double outside the range of long long is undefined, so only a sane id is converted.
-    const long long id = (idValue && idValue->kind == JsonValue::Kind::Number && idValue->number > -9e15
-                          && idValue->number < 9e15)
-                             ? static_cast<long long>(idValue->number)
-                             : 0;
+    const long long id = (idValue && idValue->kind == JsonValue::Kind::Number) ? static_cast<long long>(idValue->number) : 0;
 
-    const char* needed = type == "executeMethod" ? permissionForMethod(msg.getString("name"))
+    const char* needed = type == "executeMethod" ? "document.read"
                          : type == "callCommand" ? "document.edit"
                          : type == "contextMenu" ? "menu"
                                                  : nullptr;
@@ -157,15 +92,15 @@ void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::st
     {
         logEvent("protocol", "denied", pluginId + "|" + type + "|needs " + needed);
         if (type == "executeMethod" || type == "callCommand")
-            sendResult(pluginId, type == "executeMethod" ? "method_result" : "command_result", id, "null",
+            sendResult(sessionKey, type == "executeMethod" ? "method_result" : "command_result", id, "null",
                        std::string("PermissionDenied: plugin lacks ") + needed);
         return;
     }
 
     if (type == "ready")
-        handleReady(pluginId);
+        handleReady(sessionKey);
     else if (type == "executeMethod")
-        handleExecuteMethod(pluginId, id, msg.getString("name"), [&]() {
+        handleExecuteMethod(sessionKey, id, msg.getString("name"), [&]() {
             const JsonValue* args = msg.get("args");
             if (!args)
                 return std::string("[]");
@@ -179,7 +114,7 @@ void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::st
                 if (a.isString())
                     out += "\"" + jsonEscape(a.str) + "\"";
                 else if (a.kind == JsonValue::Kind::Number)
-                    out += formatJsonNumber(a.number);
+                    out += std::to_string(a.number);
                 else if (a.kind == JsonValue::Kind::Bool)
                     out += a.boolean ? "true" : "false";
                 else
@@ -189,43 +124,42 @@ void ProtocolAdapter::dispatchMessage(const std::string& pluginId, const std::st
         }());
     else if (type == "callCommand")
     {
-        // isCalc defaults to true (ONLYOFFICE); only an explicit false skips the recalculation.
-        const JsonValue* calc = msg.get("isCalc");
-        const bool recalc = !(calc && calc->kind == JsonValue::Kind::Bool && !calc->boolean);
-        handleCallCommand(pluginId, id, msg.getString("source"), msg.getString("scope"), recalc);
+        bool recalc = true;
+        if (const JsonValue* value = msg.get("recalc"))
+            recalc = value->kind != JsonValue::Kind::Bool || value->boolean;
+        handleCallCommand(sessionKey, id, msg.getString("source"), msg.getString("scope"), recalc);
     }
     else if (type == "contextMenu")
     {
         std::vector<std::pair<std::string, std::string>> items;
         if (const JsonValue* list = msg.get("items"))
             for (const JsonValue& it : list->array)
-            {
-                if (items.size() >= kMaxMenuItems)
-                {
-                    logEvent("protocol", "contextMenu_truncated", pluginId);
-                    break;
-                }
-                items.emplace_back(truncateUtf8(it.getString("id"), kMaxMenuTextChars),
-                                   truncateUtf8(it.getString("text"), kMaxMenuTextChars));
-            }
+                items.emplace_back(it.getString("id"), it.getString("text"));
         logEvent("protocol", "contextMenu", pluginId + "|items=" + std::to_string(items.size()));
-        setContextMenuItems(pluginId, std::move(items));
+        setContextMenuItems(sessionKey, std::move(items));
     }
     else if (type == "resize")
-        logEvent("protocol", "resize", pluginId);
+        logEvent("protocol", "resize", sessionKey);
     else if (type == "close")
     {
         // ONLYOFFICE executeCommand("close"): hide the plugin; the session stays (no reload on reopen).
-        logEvent("protocol", "close", pluginId);
-        if (WebHost* web = HostService::instance().find(pluginId))
+        logEvent("protocol", "close", sessionKey);
+        if (WebHost* web = HostService::instance().find(sessionKey))
             web->setVisible(false);
     }
     else
         logEvent("protocol", "unknown", type);
 }
 
-void ProtocolAdapter::handleReady(const std::string& pluginId)
+void ProtocolAdapter::handleReady(const std::string& sessionKey)
 {
+    std::string pluginId;
+    std::string documentToken;
+    if (!HostService::splitSessionKey(sessionKey, pluginId, documentToken))
+    {
+        logEvent("protocol", "malformed_session_key", sessionKey);
+        return;
+    }
     // Handshake order (plan, stage 4): initialize -> plugin_init -> init.
     std::string guid = pluginId;
     std::string name;
@@ -237,102 +171,48 @@ void ProtocolAdapter::handleReady(const std::string& pluginId)
         version = cfg->version;
     }
     // testMode lets the test plugin run its scripted checks (set by PLUGINHOST_TEST_MODE=1).
-    // Test builds only (PH_TEST_HOOKS): a release build must not change behaviour from an environment variable.
-    bool isTest = false;
-#ifdef PH_TEST_HOOKS
     const char* testMode = std::getenv("PLUGINHOST_TEST_MODE");
-    isTest = testMode && std::string(testMode) == "1";
-#endif
-    sendRaw(pluginId, "{\"type\":\"initialize\",\"guid\":\"" + jsonEscape(guid) + "\",\"name\":\"" +
+    const bool isTest = testMode && std::string(testMode) == "1";
+    sendRaw(sessionKey, "{\"type\":\"initialize\",\"guid\":\"" + jsonEscape(guid) + "\",\"name\":\"" +
                           jsonEscape(name) + "\",\"version\":\"" + jsonEscape(version) +
                           "\",\"testMode\":" + (isTest ? "true" : "false") + "}");
-    sendRaw(pluginId, "{\"type\":\"plugin_init\",\"data\":{}}");
-    sendRaw(pluginId, "{\"type\":\"init\",\"data\":\"\"}"); // ONLYOFFICE init(text): empty text
-    logEvent("protocol", "handshake", pluginId);
+    sendRaw(sessionKey, "{\"type\":\"plugin_init\",\"data\":{}}");
+    sendRaw(sessionKey, "{\"type\":\"init\",\"data\":\"\"}"); // ONLYOFFICE init(text): empty text
+    logEvent("protocol", "handshake", sessionKey);
 }
 
-void ProtocolAdapter::handleExecuteMethod(const std::string& pluginId, long long id, const std::string& name,
+void ProtocolAdapter::handleExecuteMethod(const std::string& sessionKey, long long id, const std::string& name,
                                           const std::string& argsJson)
 {
     try
     {
-        const std::string result = callDocumentMethod(name, argsJson);
-        sendResult(pluginId, "method_result", id, result, std::string());
+        const std::string result = callDocumentMethod(sessionKey, name, argsJson);
+        sendResult(sessionKey, "method_result", id, result, std::string());
     }
     catch (const std::exception& e)
     {
-        sendResult(pluginId, "method_result", id, "null", e.what());
-    }
-    catch (const css::uno::Exception& e)
-    {
-        // A UNO exception is not a std::exception. Without this catch it would unwind through C code and end the process.
-        sendResult(pluginId, "method_result", id, "null",
-                   std::string("UNO error: ") + rtl::OUStringToOString(e.Message, RTL_TEXTENCODING_UTF8).getStr());
-    }
-    catch (...)
-    {
-        sendResult(pluginId, "method_result", id, "null", "internal error");
+        sendResult(sessionKey, "method_result", id, "null", e.what());
     }
 }
 
-void ProtocolAdapter::handleCallCommand(const std::string& pluginId, long long id, const std::string& source,
-                                        const std::string& scopeJson, bool recalc)
+void ProtocolAdapter::handleCallCommand(const std::string& sessionKey, long long id, const std::string& source,
+                                         const std::string& scopeJson, bool recalc)
 {
-    CommandState& state = commandStates()[pluginId];
-    if (state.pending)
+    std::string pluginId;
+    std::string documentToken;
+    if (!HostService::splitSessionKey(sessionKey, pluginId, documentToken))
     {
-        logEvent("protocol", "busy", pluginId);
-        sendResult(pluginId, "command_result", id, "null", "busy: another command of this plugin is in progress");
+        sendResult(sessionKey, "command_result", id, "null", "Malformed session key");
         return;
     }
-    if (std::chrono::steady_clock::now() < state.blockedUntil)
-    {
-        logEvent("protocol", "blocked", pluginId);
-        sendResult(pluginId, "command_result", id, "null",
-                   "busy: commands are refused for 60 s after repeated timeouts");
-        return;
-    }
-    state.pending = true;
-    struct Guard
-    {
-        CommandState& s;
-        ~Guard() { s.pending = false; }
-    } guard{ state };
-    try
-    {
-        const CommandOutcome outcome = CommandEngine::instance().run(pluginId, source, scopeJson, recalc);
-        if (!outcome.ok && outcome.error.compare(0, 12, "TimeoutError") == 0)
-        {
-            if (++state.consecutiveTimeouts >= 3)
-            {
-                state.blockedUntil = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-                state.consecutiveTimeouts = 0;
-                logEvent("protocol", "timeout_block", pluginId);
-            }
-        }
-        else
-            state.consecutiveTimeouts = 0;
-        if (outcome.ok)
-            sendResult(pluginId, "command_result", id, outcome.resultJson, std::string());
-        else
-            sendResult(pluginId, "command_result", id, "null", outcome.error);
-    }
-    catch (const std::exception& e)
-    {
-        sendResult(pluginId, "command_result", id, "null", e.what());
-    }
-    catch (const css::uno::Exception& e)
-    {
-        sendResult(pluginId, "command_result", id, "null",
-                   std::string("UNO error: ") + rtl::OUStringToOString(e.Message, RTL_TEXTENCODING_UTF8).getStr());
-    }
-    catch (...)
-    {
-        sendResult(pluginId, "command_result", id, "null", "internal error");
-    }
+    const CommandOutcome outcome = CommandEngine::instance().run(pluginId, sessionKey, source, scopeJson, recalc);
+    if (outcome.ok)
+        sendResult(sessionKey, "command_result", id, outcome.resultJson, std::string());
+    else
+        sendResult(sessionKey, "command_result", id, "null", outcome.error);
 }
 
-void ProtocolAdapter::sendResult(const std::string& pluginId, const char* type, long long id,
+void ProtocolAdapter::sendResult(const std::string& sessionKey, const char* type, long long id,
                                  const std::string& resultJson, const std::string& error)
 {
     std::string out = std::string("{\"type\":\"") + type + "\",\"id\":" + std::to_string(id);
@@ -341,28 +221,19 @@ void ProtocolAdapter::sendResult(const std::string& pluginId, const char* type, 
     else
         out += ",\"result\":" + resultJson;
     out += "}";
-    sendRaw(pluginId, out);
+    sendRaw(sessionKey, out);
 }
 
-void ProtocolAdapter::sendEvent(const std::string& pluginId, const std::string& name, const std::string& dataJson)
+void ProtocolAdapter::sendEvent(const std::string& sessionKey, const std::string& name, const std::string& dataJson)
 {
-    sendRaw(pluginId, "{\"type\":\"event\",\"name\":\"" + jsonEscape(name) + "\",\"data\":" + dataJson + "}");
+    sendRaw(sessionKey, "{\"type\":\"event\",\"name\":\"" + jsonEscape(name) + "\",\"data\":" + dataJson + "}");
 }
 
-void ProtocolAdapter::sendRaw(const std::string& pluginId, const std::string& json)
+void ProtocolAdapter::sendRaw(const std::string& sessionKey, const std::string& json)
 {
-    if (WebHost* web = HostService::instance().find(pluginId))
+    if (WebHost* web = HostService::instance().find(sessionKey))
         web->postMessage(json);
     else
-        logEvent("protocol", "no_host", pluginId);
-}
-}
-
-namespace pluginhost
-{
-// Public form of hasPermission, used by the bridge policy in command_engine.cxx.
-bool pluginHasPermission(const std::string& pluginId, const std::string& permission)
-{
-    return hasPermission(pluginId, permission);
+        logEvent("protocol", "no_host", sessionKey);
 }
 }

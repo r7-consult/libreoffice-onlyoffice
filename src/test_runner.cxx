@@ -80,7 +80,8 @@ Any SAL_CALL TestRunner::invoke(const OUString& aFunctionName, const Sequence<An
     try
     {
         runOnMainThreadAndWait([outcome, sourceUtf8, scopeUtf8]() {
-            *outcome = CommandEngine::instance().run(kPluginId, sourceUtf8, scopeUtf8);
+            // The test service has no panel document. Commands that need one fail in sessionModel().
+            *outcome = CommandEngine::instance().run(kPluginId, std::string("test"), sourceUtf8, scopeUtf8);
         });
     }
     catch (const std::exception& e)

@@ -1,12 +1,15 @@
-# Compile check on a GitHub Linux runner. NOT RUN YET: written without a Linux host or a runner.
-# Manual only (Actions > build-linux > Run workflow): pushes do not start a remote build, same as build-windows.
+# Compile and static-test check on a GitHub Linux runner.
+# Pull requests and pushes run the Linux gate; manual dispatch remains available for the optional test hooks.
 #
 # Uses the ubuntu-22.04 runner and installs the packages of docker/Dockerfile.linux with apt (no container, so
 # actions/checkout and artifact upload run as usual). The runner already has Node, so nodejs is not installed.
 # Jammy's LibreOffice is 7.3.x: it is enough to compile and link, not to install the .oxt (needs >= 7.6).
-# So this workflow proves only that the code compiles and links; it runs nothing.
+# The workflow proves the native build, packaging, static checks, and source-only smoke tests; live UNO stages remain local/manual.
 name: build-linux
 on:
+  push:
+    branches: [plugin-host-draft]
+  pull_request:
   workflow_dispatch:
     inputs:
       test_hooks:
@@ -68,7 +71,7 @@ jobs:
       - name: Pack OXT
         run: bash scripts/pack.sh 2>&1 | tee pack.log
 
-      - name: Stage tests (Node tests, py_compile)
+      - name: Stage tests (Node tests, py_compile, Linux smoke)
         if: always()
         run: bash scripts/run_stage_tests.sh 2>&1 | tee tests.log
 

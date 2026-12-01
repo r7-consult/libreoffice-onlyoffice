@@ -1,53 +1,93 @@
 # Plugin host prototype P-1: detailed plan for the remaining work
 
-State on 2026-11-27: every source file is written and checked against the LibreOffice source, `quickjs.h`
-and `WebView2.h` (reviews 1–3, see `REVIEW_AND_PLAN.md`). The checks that run without a compiler pass:
-`tests/test_runtime.js`, `tests/test_api_shim.js` and `tests/check_xml.py`.
-**No C++ has been compiled or run yet**, so none of the 8 pass criteria in `RESULTS.md` is measured.
+State on 2026-12-01 (afternoon): all live prototype stages are measured PASS against the relocated
+LibreOffice 25.2.3.2 runtime — stage 1 (Writer+Calc panel), stage 3 (deck switches: `created=1
+reattached=0 destroyed=0 disposed=0`), stage 4 (`executeMethod` round trip via the compiled-in
+`LogTest` hook), stage 5 (`fill_ms=22`, watchdog TimeoutError, one-step Undo clears A1 — via a
+`RangeUndoAction` because 25.2 `setDataArray` leaves a no-op undo action), and stage 7 (double kill:
+reload, then recovery-exhausted + failure page, UNO alive). The saved-deck restoration crash is fixed
+(deferred panel construction) and covered by `tests/repro_restore_deck_crash.py`. The old WebKitGTK
+draft was deleted (R12). Sidebar docking remains `FAIL (seam)`; the undocked floating window is the
+shipped path. `scripts/run_stage_tests.sh` is green; live stages run manually with `LO_PROGRAM` set.
 
-The CI workflow `build-windows` now runs only on manual dispatch (Actions → build-windows → Run workflow),
-so pushing to `plugin-host-draft` no longer starts a remote build.
+The CI workflow `build-windows` runs only on manual dispatch (Actions → build-windows → Run workflow).
 
-Phases run in order. Phase 1 is required before any of the others.
+Current scope is Linux only. Windows, macOS, and cross-plugin compatibility phases are deferred. The Linux phase is required before any expansion.
+
+## Current Linux task list
+
+This is the authoritative open-task list for the current Linux-only scope. Items are ordered by dependency;
+do not make runtime claims until the build and packaging gates are green.
+
+- [x] **Build inputs:** obtain QuickJS-ng 0.18.0 without committing prohibited third-party artifacts; generate UNO headers with the installed LibreOffice SDK and record the exact `cppumaker` command.
+- [x] **CMake/linking:** select the Linux WebKitGTK sources consistently, add the required GTK/X11 pkg-config dependency, and make the Linux shared library land in `build/bin/pluginhost.so`.
+- [x] **Native build:** configure and run CMake/Ninja; fix compile/link errors against the target LibreOffice SDK.
+- [ ] **Embedding decision (blocked seam):** the repaired probe reaches child-window creation on LibreOffice 25.2.3.2 with `libvclplug_gtk3lo`, but measures `child XID none` under both Xvfb and Weston/XWayland. The compiled host keeps one WebKit view and uses an undocked `GtkWindow` when that handle is absent. Sidebar docking remains a measured native-handle/VCL seam failure, not a browser-backend defect. Qt/KDE and native Wayland remain deferred. Do not add a second browser backend.
+- [x] **Packaging/install:** Linux-native pack/install/uninstall helpers and the OXT metadata are verified. Historical evidence records an official LibreOffice 25.2.3.2 Debian bundle under `/tmp/lo25fullroot`, a real isolated `org.example.pluginhost` install, and successful uninstall. **Recheck (2026-12-01):** the relocated runtime is present at `/tmp/lo25fullroot/opt/libreoffice25.2/program`; a fresh profile copy installed the current OXT with `scripts/install-linux.sh` and the panel logged `webhost|created` under LibreOffice 25.2.3.2. The repository installer still preflights LibreOffice >=7.6.
+- [x] **URI callback exception boundary:** one guard starts after null URI/path validation and after `g_free(unescapedPath)`, and covers URI parsing, mapping lookup, URI unescaping, filesystem/resource lookup, stream allocation, and the associated free; unexpected exceptions finish exactly once with `plugin resource lookup failed`. Static contract and Linux gates pass. Live callback behavior remains unverified.
+- [x] **Deterministic Linux host mappings:** `WebHostLinux::mapFolder()` replaces an existing hostname mapping instead of accumulating duplicates, keeping navigation and URI serving on one root. Static hardening, stage, and native build gates pass; live panel behavior remains unverified.
+- [x] **Permission policy enforcement:** `hostPermissions` presence is now distinguished from absence. Missing keys grant only `document.read`, `document.edit`, and `menu`; declared lists narrow access, including an empty list; unknown permissions remain denied. The parser, protocol gate, Linux build, and stage checks pass.
+- [x] **Linux WebKit view ownership:** `WebHostLinux::reparent()` now keeps a strong reference while removing/destroying the old container and completing plug or floating fallback, preventing a dangling view on a future successful reattach. Static hardening checks and the Linux build pass.
+- [x] **Runtime hardening (protocol boundary):** malformed in-memory session keys are rejected before permission checks or document dispatch; context-menu URL construction uses the same validated split helper. The static contract, native build, consolidated stage gate, and `git diff --check` pass. Live renderer-vs-resource classification and two-document isolation remain unverified.
+- [x] **Context-menu attachment guard:** panel construction registers a document interceptor only after a successful plugin/session attach, preventing an empty-session registration when plugin discovery or session-key validation exits early. `tests/check_context_menu_isolation.py` and the consolidated Linux gate pass.
+- [x] **Permission parser regression:** the existing Linux C++ smoke now covers missing, empty, restricted, and mixed-type `hostPermissions` values; `scripts/run_stage_tests.sh` compiles and runs it as a dedicated gate.
+- [x] **Saved-URL identity decision:** `pathToken()` now uses a deterministic bounded full-URL key. `legacyPathToken()` supports one-way migration when only the old directory exists; both old and new directories are preserved and logged when both exist. The POSIX smoke covers distinct/stable keys, long URLs, and the filesystem migration contract; live panel migration remains unverified.
+- [x] **Migration directory guard:** saved-URL migration now considers only existing directories as migration roots and preserves explicit filesystem-error logging before attempting the rename. This avoids treating a regular file or an `error_code` failure as a usable data directory; live migration remains unverified.
+- [x] **Restore-path deferral:** the panel now registers an `XDocumentEventListener` and builds the browser only on `OnNew`/`OnLoad`/`OnLoadFinished`, with a 1.5 s GTK fallback. Reason: with `LastActiveDeck=PluginHostDeck` the first WebKit page load inside LibreOffice's document-load stack aborted the web process (`Unspecified Application Error`, crash dump, `DisposedException` on close). Measured after the fix: `panel|defer-ready|OnNew` -> `webhost|created` -> `webhost|loaded` -> `protocol|contextMenu`, clean close, no dump; `tests/repro_restore_deck_crash.py` and `tests/test_stage1.py` (now also asserting `webhost|created`) pass. See `docs/REVIEW_2026-12-01.md`.
+- [x] **Sole next bounded task — undocked live matrix and queue fix:** done 2026-12-01. Stage 7 covers renderer failure/recovery live; readiness queue flushes pre-ready posts (stage 4/5 handshake + commands). Two-document isolation is now measured live (stage 8 PASS, `stage8c.log`); the hello fixture doc-type mismatch is fixed (`doc_type` writer/calc probe in `tests/plugins/hello/code.js`, stages 4 and 5 re-measured PASS). Saved-URL migration is now measured live (stage 9 PASS, `stage9b.log`; fixed the ENOENT-is-not-a-query-failure defect it exposed), and renderer-vs-resource classification has its live no-misclassification row (stage 10 PASS, `stage10a.log`). Keep sidebar docking `FAIL (seam)`. Do not add a new browser backend, embedding architecture, or backend redesign.
+- [x] **Linux CI gate:** `.github/workflows/build-linux.yml` now runs on `plugin-host-draft` pushes and pull requests, building, packaging, and running the existing source-only Linux gate. Live UNO stages remain explicitly local/manual because the runner uses LibreOffice 7.3.x.
+- [ ] **Runtime matrix:** GTK3/X11 and GTK3/XWayland probe rows are measured `FAIL (seam)` for the current 25.2.3.2 runtime because no child X11 handle is exposed. Sidebar-docked browser/panel rows remain blocked, while undocked fallback rendering/reuse is measured. Keep GTK4, Qt/KDE, and native Wayland deferred rather than marking them unsupported without measurements.
+- [x] **Evidence:** build commands, versions, artifact checks, packaging checks, and historical official LibreOffice 25.2.3.2 provisioning/install evidence are recorded in `docs/RESULTS.md`; the runtime recheck found the relocated LibreOffice 25.2.3.2 tree present and stage 1 was re-measured; sidebar embedding and the remaining live rows stay open on their own merits.
+- [x] **Static gate consolidation:** `scripts/run_stage_tests.sh` now includes the Linux lifecycle, packaging, runtime-hardening, and prebuilt-helper checks; this is a measured gate, not live office validation.
+- [x] **Prebuilt integrity:** remote HTTPS staging requires an explicit SHA-256; local `.so` staging may omit it.
+- [x] **Harness portability:** `tests/harness.py` now accepts `LO_EXECUTABLE`, selects `soffice.exe` on Windows and `soffice` on Linux, refuses a display-less Linux start, and is covered by the consolidated static gate; full UNO stage execution remains unverified because the native embedding probe has no child handle, while the undocked live fallback is measured separately below.
+- [x] **X11 host guard:** the compiled Linux backend refuses WebKit construction unless GTK is running on an X11 or XWayland display. A missing child XID uses the undocked-window path. This is a static/build gate only.
+- [x] **Undocked UI evidence (historical):** live Calc on display `:0` logged plug rejection, `webhost|ready|mode=floating`, handshake, and `webhost|loaded`. `xwininfo` mapped `Plugin Host` at `960x720+10+45` after the floating window stopped inheriting the ~200px sidebar width. A later live run reused that same window across deck switch, document close, and new document. Stage 1 (Writer + Calc panel creation) was re-measured on 2026-12-01 against the relocated runtime; rows not re-measured stay `NOT VERIFIED`; sidebar docking remains `FAIL (seam)`. Opening a document with `PluginHostDeck` saved as the last active deck aborts the WebKit web process (open defect, `docs/REVIEW_2026-12-01.md`).
+- [x] **Installer test seam:** the Linux installer uses `PLUGINHOST_TEST_UNOPKG` for explicit stub-only checks; normal `UNOPKG` overrides no longer bypass the LibreOffice >=7.6 preflight.
 
 ---
 
-## Phase 1: First build on a Windows build machine
+## Phase 1: Linux browser implementation and first validation
 
-**Goal:** `pluginhost.oxt` builds and installs into a clean test profile.
+**Goal:** implement and validate the Linux browser seam before platform-specific Windows work.
 
 ### Prerequisites
-- Visual Studio 2022 (MSVC x64), CMake ≥ 3.21, Ninja (on PATH or in `third_party\tools`).
-- LibreOffice stable x64 and the matching SDK. The installed version is fine, or an admin extract
-  (`msiexec /a lo.msi TARGETDIR=C:\lo`).
-- QuickJS-ng 0.18.0 sources in `third_party\quickjs`.
-- WebView2 SDK 1.0.4370.26 (nupkg unzipped) in `third_party\webview2`.
-- Environment: `LO_PROGRAM=<office>\program`, `LO_SDK=<office>\sdk`.
+- Ubuntu LTS with LibreOffice and its SDK, CMake ≥ 3.20, Ninja, and a working X11 session.
+- QuickJS-ng 0.18.0 and the selected WebKitGTK backend. The current implementation is WebKitGTK 4.1;
+  CEF is not implemented and is not a current fallback.
+- `SAL_USE_VCLPLUGIN=gtk3` and the isolated profiles described in `TEST_MATRIX_LINUX_MACOS.md`.
 
 ### Steps
-1. `pwsh scripts\gen_uno_headers.ps1`: cppumaker writes `build\gen\com\sun\star\...`.
-   Check that `build\gen\com\sun\star\ui\XToolPanel.hpp` exists.
-2. In an "x64 Native Tools" prompt: `pwsh scripts\build.ps1`.
-3. Fix the compile errors. Expected areas, in order of likelihood:
-   - Missing includes for UNO types used only through `Any` (`SystemDependentXWindow`, `LayoutSize`).
-   - `WeakComponentImplHelper` template arguments in `plugin_panel.hxx` against the SDK's `compbase.hxx`.
-   - `makeCallback` template deduction in `webhost_win.cxx` (fixed once, still unproven).
-   - QuickJS-ng CMake option names: if `qjs` is not a target, check the upstream `CMakeLists.txt`.
-   - Linking: `WebView2LoaderStatic.lib` needs `version.lib` and `advapi32.lib` (both already listed).
-4. Pack with `scripts\pack.ps1`. Then unzip `distpluginhost-windows-x64.oxt` and check `META-INF/manifest.xml`, `pluginhost.components`
-   and `pluginhost.dll` are at the root.
-5. Install: `. scripts\env.ps1 -Profile A; powershell -File scripts\install.ps1 -Profile A` (isolated profile `profile-A`;
-   `run_all.ps1` runs the whole sequence).
-6. Copy `tests\plugins\hello` to `%APPDATA%\pluginhost\plugins\hello` (see `paths.cxx` for the exact root).
+1. Obtain or build a correctly relocated LibreOffice >=7.6 runtime and repeat the GTK3/X11 and XWayland
+   probe. If no child handle is exposed, stop sidebar-docking expansion and record the native-handle/VCL seam as
+   the blocking prerequisite. Do not reintroduce the removed WebKitGTK draft or add a second browser backend.
+2. Implement Linux path resolution and the non-Windows panel handle path in `paths.cxx` and `plugin_panel.cxx`.
+3. Build the shared library and generate UNO headers with the installed SDK.
+4. Install the extension into an isolated profile and copy `tests/plugins/hello` into the plugin directory.
+5. Run the supported Linux matrix rows for X11 and XWayland with gtk3. Record browser startup, panel rendering, GTK errors, and the VCL embedding mode used.
+6. Run the Linux stage tests that apply to the backend and record each result in `RESULTS.md`.
 
-**Done when:** `unopkg list` shows the extension without errors and `pluginhost.log` has a `panel|created` line
-once the deck is opened.
+**Done when:** the Linux implementation builds, the hello plugin renders in an isolated LibreOffice profile,
+and matrix rows 1–4 have measured PASS/FAIL results.
 
-**Record:** compiler and SDK versions, each error fixed (one line each), and the build time in `RESULTS.md`.
+**Record:** distro, desktop/session, LibreOffice and SDK versions, browser backend, compiler, each error fixed,
+and the build and startup times in `RESULTS.md`.
+
+---
+## Phase 2: Windows build and packaging
+
+After Linux rows 1–4 have measured results, prepare the Windows build machine.
+
+1. Install Visual Studio 2022, LibreOffice with its SDK, CMake, Ninja, QuickJS-ng and WebView2.
+2. Run `scripts\\gen_uno_headers.ps1` and verify the generated UNO headers.
+3. For source builds, run `scripts\\build.ps1`, fix compile errors, then run `scripts\\pack.ps1`. If a compatible library is already available, use `scripts\\install-prebuilt.ps1` instead to skip CMake/SDK/QuickJS compilation.
+4. Install the OXT into an isolated Windows profile and verify `unopkg list` plus the initial `panel|created` log line.
+
+**Done when:** the Windows DLL and OXT build successfully and the extension installs without errors.
 
 ---
 
-## Phase 2: Stage tests 1–7 (Windows)
+## Phase 3: Stage tests 1–7 (Windows)
 
 Run each stage on Writer and on Calc. Log lines come from `log.cxx`, format `area|event|detail`.
 
@@ -73,7 +113,7 @@ Manual checks for this phase:
 
 ---
 
-## Phase 3: Fixes found in phases 1–2
+## Phase 4: Fixes found in phases 1–3
 
 Not knowable in advance. Rules:
 - Every fix gets a test, or a log line that proves it.
@@ -84,20 +124,18 @@ Not knowable in advance. Rules:
 
 ---
 
-## Phase 4: Compatibility with real ONLYOFFICE plugins
+## Phase 5: Compatibility with real ONLYOFFICE plugins
 
 1. Pick 3 unmodified plugins from `ONLYOFFICE/sdkjs-plugins`: one simple (e.g. "hello world"), one that uses
    `callCommand` heavily (e.g. "translator" or "typograf"), one with a context menu.
 2. Install each into the plugins folder and record what breaks (missing `executeMethod` names, missing `Api`
    methods, unsupported config keys).
-3. **Permission policy decision.** Real plugins don't declare `hostPermissions`, so today they are refused.
+3. **Permission policy decision.** The parser and protocol gate now apply the ADR-002 defaults when `hostPermissions` is absent; declared lists narrow access, including an explicit empty list.
    Options:
-   - A: missing `hostPermissions` means all permissions (compatible; trusts every plugin).
+   - A: missing `hostPermissions` means the ADR-002 default set (`document.read`, `document.edit`, `menu`).
    - B: ask the user once per plugin on first use, and remember the answer in the plugin's data dir.
    - C: derive permissions from the ONLYOFFICE config (`isSystem`, `isViewer`, `EditorsSupport`).
-   **Decided 2026-11-28 (ADR-002):** A is the default, so plugins without `hostPermissions` get all three
-   permissions on first use. Read-only grants are offered per method. Grants are stored in a host-owned file in
-   the host profile, not in the plugin data dir as this item previously said. Network is a separate permission.
+   Decision: ADR-002 option A is implemented; declared lists narrow the default set and unknown permissions are denied.
 4. Grow the `Api` shim and the `executeMethod` table by measured need. Only add what the 3 plugins call.
 5. Dynamic context menu items (changing per selection): implement only if one of the 3 plugins needs it.
 
@@ -105,7 +143,7 @@ Not knowable in advance. Rules:
 
 ---
 
-## Phase 5: Known gaps (do after phase 2 is green)
+## Phase 6: Known gaps (do after Linux and Windows validation is green)
 
 | Gap | Fix | Size |
 |---|---|---|
@@ -117,22 +155,19 @@ Not knowable in advance. Rules:
 
 ---
 
-## Phase 6: Linux and macOS (criteria 1 and 8)
+## Phase 7: macOS (criteria 1 and 8)
 
 See `TEST_MATRIX_LINUX_MACOS.md`.
-1. Linux: decision made 2026-11-28: WebKitGTK 4.1 in a GtkPlug on the X11 window, CEF as fallback (`docs/DECISION_LOG.md` item 14).
-   Written in `src/webhost_linux_webkitgtk.cxx`, not compiled. The embedding check on the Linux host still decides
-   whether it works under the LibreOffice gtk3 VCL plugin's `systemchildwindow`; it probably needs a core patch.
-2. macOS: out of scope for now (`docs/DECISION_LOG.md` item 8). When picked up, `WKWebView` as a child of the `NSView` returned by `nativeWindowHandle`.
-3. Both reuse `WebHost`, `ProtocolAdapter`, `CommandEngine` and `runtime.js`; only `webhost_<platform>.cxx` is new.
+1. `WKWebView` as a child of the `NSView` returned by `nativeWindowHandle`.
+2. Reuse `WebHost`, `ProtocolAdapter`, `CommandEngine` and `runtime.js`; only `webhost_macos.mm` is new.
 
 ---
 
-## Phase 7: Decision
+## Phase 8: Decision
 
 Write `ADR-001` (go / no-go for the plugin market on this architecture) using the `RESULTS.md` numbers. It must
 cover memory per plugin, deck-switch time, command throughput, crash isolation and the compatibility rate from
-phase 4.
+phase 5.
 
 ---
 

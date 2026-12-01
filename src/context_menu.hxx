@@ -15,11 +15,12 @@
 
 namespace pluginhost
 {
-// Replaces the item list for pluginId. Called from ProtocolAdapter.
-void setContextMenuItems(const std::string& pluginId, std::vector<std::pair<std::string, std::string>> items);
+// Replaces the item list for one plugin/document session. Called from ProtocolAdapter.
+void setContextMenuItems(const std::string& sessionKey, std::vector<std::pair<std::string, std::string>> items);
 
-// Registers the interceptor on a controller. Safe to call more than once per controller.
-void attachContextMenu(const css::uno::Reference<css::frame::XController>& controller);
+// Registers the interceptor for one controller/session. Safe to call more than once per controller.
+void attachContextMenu(const css::uno::Reference<css::frame::XController>& controller,
+                       const std::string& sessionKey);
 
 // Measured for the stage 6 gate: last request and return times (milliseconds).
 struct ContextMenuTiming

@@ -1,5 +1,8 @@
 # Blockers
 
+## Current status (2026-12-01)
+The historical Windows administrator and download blockers below are resolved for the measured Linux path. `src/webhost_linux.cxx` is the active compiled backend. Native build, static-hardening, packaging, provisioning, and install/uninstall gates have measured PASS results. Current blockers are runtime and publishing evidence: the tested GTK3/X11 and GTK3/XWayland seam exposes no child X11 handle, so sidebar docking is unverified, and live renderer/resource classification plus two-document isolation remain unverified. Repository publishing remains an owner decision.
+
 ## B1 Administrator rights
 Visual Studio Build Tools must be installed from an elevated prompt. The development session runs without administrator rights, and `vswhere.exe` is absent.
 **Needed from a person:** run the Build Tools installer as administrator with these components: `Microsoft.VisualStudio.Workload.VCTools`, `Microsoft.VisualStudio.Component.Windows11SDK.22621`, `Microsoft.VisualStudio.Component.VC.ATL`, `Microsoft.VisualStudio.Component.VC.CLI.Support`.

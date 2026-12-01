@@ -1,8 +1,12 @@
 # Linux build: first compile and first run
 
-Status: **NOT RUN YET.** Every script, the container file and the workflow were written on Windows without a Linux
-host or a compiler. Nothing below is known to work. Each step is marked "not run yet" until someone runs it and
-writes the result in `docs/RESULTS.md`.
+Status: **PARTIALLY RUN.** QuickJS/UNO preparation, the Linux CMake/Ninja build, and the standalone POSIX path
+smoke test have been measured on this Linux host. OXT installation is measured; sidebar embedding and live
+browser stages remain unverified.
+
+The measured Linux build compiles `src/webhost_linux.cxx` as the backend. The separate
+The old WebKitGTK draft `src/webhost_linux_webkitgtk.cxx` was removed (R12) and is not part of the CMake
+source list.
 
 Scope: Linux only (decision 8 in `docs/DECISION_LOG.md`), x86_64 first. aarch64 is accepted by the pack script but
 nobody has thought about it further.
@@ -15,14 +19,12 @@ nobody has thought about it further.
   On jammy the library can compile, but `unopkg add` will refuse the package. Use Ubuntu 24.04, a LibreOffice from
   the Document Foundation `.deb` packages, or another office >= 7.6 for the install and run steps. (Jammy and
   "7.3.x" are from memory, check with `apt-cache policy libreoffice-dev`.)
-- **The web view may not appear at all.** `src/webhost_linux_webkitgtk.cxx` puts WebKitGTK in a `GtkPlug` on the X11
-  window the office gives as the panel parent (decision 14). Under the default **gtk3** VCL plugin that window id
-  belongs to the office's own GDK window, and `GtkPlug` cannot embed into it. Native Wayland gives no X11 window.
-  Expected to work only with the **Qt/KDE** VCL plugin (`kf5`/`qt5`) on X11 or XWayland. In the other cases the host
-  logs `webhost|error|...` and the panel stays empty. This is the first thing the Linux run must settle
-  (`docs/REVIEW_2026-11-28.md` item 2.1; `docs/TEST_MATRIX_LINUX_MACOS.md` rows 1 to 4).
-- **Plan for compile errors.** About 3500 lines of C++ were never compiled. Fix compile errors only, one line each in
-  `docs/RESULTS.md`, no features.
+- **Sidebar docking is blocked for the tested GTK3 runtimes.** The compiled `src/webhost_linux.cxx` attempts a
+  `GtkPlug`, but LibreOffice 25.2.3.2 exposes no child X11 handle under GTK3/X11 or GTK3/XWayland. The backend
+  therefore keeps the same WebKit view in an undocked `GtkWindow`; live rendering and window reuse are measured.
+  This is a native-handle/VCL seam for the tested runtime, not a universal Linux verdict. Qt/KDE, native Wayland,
+  and any second browser backend remain deferred (`docs/TEST_MATRIX_LINUX_MACOS.md` rows 1 to 4).
+- **Build result.** `scripts/build.sh` now completes and writes `build/bin/pluginhost.so`; see `docs/RESULTS.md`.
 
 ## 2. Prerequisites
 
@@ -55,7 +57,7 @@ plugin package. Package names differ by distribution; not checked. A container w
 The defaults in the scripts are the Debian/Ubuntu layout: `LO_SDK=/usr/lib/libreoffice/sdk`,
 `LO_PROGRAM=/usr/lib/libreoffice/program`. Export both if your office lives elsewhere.
 
-## 3. Command sequence (all steps: not run yet)
+## 3. Command sequence (rebuild/package steps measured; remaining live rows are conditional)
 
 Run from the repository root (`plugin-host/`). Use `bash scripts/...` so that file modes do not matter.
 
@@ -64,7 +66,7 @@ bash scripts/fetch_quickjs.sh        # third_party/quickjs-ng (checks a SHA-256,
 bash scripts/gen_uno_headers.sh      # build/gen  (cppumaker, all types, takes a few minutes)
 bash scripts/build.sh                # Release build; PH_TEST_HOOKS=ON for a test build (default OFF)
 bash scripts/pack.sh                 # dist/pluginhost-linux_x86_64.oxt
-bash scripts/install.sh -p "$HOME/pluginhost-profile"
+bash scripts/install-linux.sh --profile "$HOME/pluginhost-profile"
 ```
 
 Settings are environment variables: `LO_SDK`, `LO_PROGRAM`, `PH_GEN_DIR`, `PH_QUICKJS_DIR`, `PH_BUILD_DIR`,
@@ -85,16 +87,16 @@ the staging folder only. The tracked files stay the Windows ones. The library fi
 components file exactly as built: LibreOffice passes that `uri` to `osl::Module` unchanged and adds no `lib` prefix
 or `.so` suffix (`cppuhelper/source/shlib.cxx`).
 
-## 5. Install into a private test profile and start the office (not run yet)
+## 5. Install into a private test profile and start the office (requires LibreOffice >=7.6)
 
 ```
-bash scripts/install.sh -s -p "$HOME/pluginhost-profile"    # unopkg add --force; -s also installs tests/plugins/hello
+bash scripts/install-linux.sh --profile "$HOME/pluginhost-profile"    # unopkg add --force
 export PLUGINHOST_LOG="$HOME/pluginhost.log"
 soffice -env:UserInstallation=file://$HOME/pluginhost-profile --norestore --writer
 ```
 
-- Close every office that uses the same profile before `install.sh` or `uninstall.sh`.
-- `bash scripts/uninstall.sh -p "$HOME/pluginhost-profile"` removes the extension (identifier `org.example.pluginhost`).
+- Close every office that uses the same profile before `install-linux.sh` or `uninstall-linux.sh`.
+- `bash scripts/uninstall-linux.sh --profile "$HOME/pluginhost-profile"` removes the extension (identifier `org.example.pluginhost`).
 - Plugin folder: `$XDG_DATA_HOME/PluginHost/plugins`, else `~/.local/share/PluginHost/plugins` (`src/paths.cxx`).
   Folder names must be DNS labels (`a-z`, `0-9`, `-`); others, and symlinked folders, are skipped with a log line.
 - **Test builds only** (`PH_TEST_HOOKS=ON`): `PLUGINHOST_PLUGINS_DIR` (plugin folder), `PLUGINHOST_PLUGIN` (which
@@ -106,7 +108,7 @@ soffice -env:UserInstallation=file://$HOME/pluginhost-profile --norestore --writ
   (`GDK_BACKEND=x11`). To see the gtk3 failure: `SAL_USE_VCLPLUGIN=gtk3`.
 - Pin the locale for tests: `LC_ALL=en_US.UTF-8` or `C.UTF-8` (the default sheet name `Sheet1` is English).
 
-## 6. Run the tests that need no office (not run yet)
+## 6. Run the tests that need no office (measured gate)
 
 ```
 bash scripts/run_stage_tests.sh
@@ -133,16 +135,16 @@ and were written for Windows. What a Linux port needs:
    (the Linux host logs it in `onProcessTerminated`).
 6. `tests/run_member.py` already picks `soffice` and `/usr/lib/libreoffice/program` on Linux; it needs
    `-DPH_TEST_HOOKS=ON`, and its UNO socket start-up is unverified.
-7. Fix `tests/check_xml.py` and `tests/test_allowlist.js` defaults (`C:\Oracle\lo`) by setting `LO_SRC`.
+7. Set `LO_SRC` to a LibreOffice source tree when schema/allow-list validation is required.
 
 ## 7. Known not to work yet
 
-- **Nothing has been compiled or run on any OS for the C++ side** (`docs/RESULTS.md`, `docs/FULL_API_STATUS.md`).
-  Expect compile and link errors.
-- **Linux web view embedding**: see section 1. Decision 14 (WebKitGTK, CEF as fallback) depends on the embedding
-  check on a Linux host.
-- **`src/CMakeLists.txt` is not yet Linux ready**: see the "CMake changes" list in the build-kit report
-  (`-fPIC` for QuickJS, hidden visibility, library output folder, `LINUX`/`GCC` defines).
+- **LibreOffice runtime and embedding remain unverified.** The Linux CMake/Ninja build and static checks are measured
+  in `docs/RESULTS.md`; this does not establish live office behavior.
+- **Sidebar-docked embedding**: see section 1. The GTK3 native-handle seam is measured as `FAIL (seam)` for the
+  tested runtime; the undocked fallback is measured separately. No CEF fallback is implemented.
+- **The separate WebKitGTK draft is not built:** the old `src/webhost_linux_webkitgtk.cxx` was removed (R12); it stayed outside the measured
+  source list. The compiled backend is `src/webhost_linux.cxx`.
 - **Not built/ready**: the first-use permission prompt (ADR-002), the "Plugin stopped" view, the Linux side of the
   stage tests, `api_bridge` fixes still listed as planned in `docs/REVIEW_2026-11-28.md`.
 - **F3 to F8** of the full-API plan (generic bridge compile, conversion layer, headless runner, Document Builder

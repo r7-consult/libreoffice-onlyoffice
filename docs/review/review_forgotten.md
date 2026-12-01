@@ -1,5 +1,7 @@
 # Read-only review of C:\Oracle\plugin-host (checklist)
 
+> **Historical-review note (2026-12-01):** This checklist records an earlier read-only review. Its Linux status rows now have measured updates in `docs/RESULTS.md`: `src/webhost_linux.cxx` is compiled, native/static/package gates pass, and the remaining live sidebar, renderer/resource, and two-document rows are explicitly unverified. Preserve the checklist’s historical findings when applying current corrections.
+
 Scope: read-only. No file in C:\Oracle\plugin-host or C:\Oracle\lo was edited. No git add, commit or push. Method: Grep, Glob, Read, plus read-only shell listings. One shell call was blocked by the sandbox, so some counts were done with Grep.
 
 ## Task 1: stale statements
@@ -13,8 +15,8 @@ Scope: read-only. No file in C:\Oracle\plugin-host or C:\Oracle\lo was edited. N
 - [ ] docs/TEST_RUNNER.md:18 says the service is created when PLUGINHOST_TEST_SERVICE is 1, without the PH_TEST_HOOKS gate. Code gates it at src/test_runner.cxx:26-34. The gate is recorded at docs/TEST_RUNNER.md:36 only. Partly stale.
 - [ ] docs/TEST_RUNNER.md:28 still describes both switches as an open choice ("Decision needed before shipping"). Resolved at line 36. Historical wording.
 - [ ] Not found anywhere: "not yet called by the engine", "TestRunner not written", "Linux and macOS are stubs" as a docs phrase. Only src/webhost.hxx:4-5 has "Linux and macOS are stubs (stage 10)".
-- [ ] src/webhost.hxx:4-5: "Implementations: webhost_win.cxx (WebView2). Linux and macOS are stubs (stage 10)". Stale: src/webhost_linux_webkitgtk.cxx exists and is in CMake (src/CMakeLists.txt:64).
-- [ ] src/webhost_stub.cxx:1-6: "Non-Windows placeholder (stage 10)... Planned: Linux (X11 / XWayland): CEF". Stale: Linux is WebKitGTK (docs/DECISION_LOG.md:22; src/CMakeLists.txt:63-64). The stub is no longer built on Linux (src/CMakeLists.txt:62-64 lists only webhost_linux_webkitgtk.cxx).
+- [ ] src/webhost.hxx:4-5: "Implementations: webhost_win.cxx (WebView2). Linux and macOS are stubs (stage 10)". Stale: Linux now has the active `src/webhost_linux.cxx` owner; the separate WebKitGTK file is only a draft.
+- [ ] src/webhost_stub.cxx:1-6: "Non-Windows placeholder (stage 10)... Planned: Linux (X11 / XWayland): CEF". Stale: Linux uses the compiled `src/webhost_linux.cxx`; the stub and WebKitGTK draft are not Linux build inputs.
 - [ ] docs/TEST_MATRIX_LINUX_MACOS.md:3 says "src/webhost_stub.cxx returns no browser" as the current Linux state. Stale.
 - [ ] docs/TEST_MATRIX_LINUX_MACOS.md:9 "Linux X11 / XWayland: CEF ... (webhost_linux_cef.cxx, to be written)". Stale: no such file; WebKitGTK file exists (src/webhost_linux_webkitgtk.cxx).
 - [ ] docs/PROGRESS.md:23 (stage 10) "webhost_stub.cxx (no browser yet)... CEF and WKWebView implementations NOT written". Stale for Linux.
@@ -35,7 +37,7 @@ Scope: read-only. No file in C:\Oracle\plugin-host or C:\Oracle\lo was edited. N
 
 ## Task 2: Linux packaging gaps (Windows-only items and their Linux counterpart)
 
-- [ ] scripts/build.ps1: CMake/Ninja with third_party\tools paths and vcvars64 (build.ps1:1-3, 12-21). Linux needs build.sh: cmake, ninja or make, pkg-config for gtk+-3.0 and webkit2gtk-4.1 (src/CMakeLists.txt:65-67), output build/bin/libpluginhost.so (name per user note; not confirmed, see below).
+- [x] scripts/build.ps1: CMake/Ninja with third_party\tools paths and vcvars64 (build.ps1:1-3, 12-21). Linux counterparts now exist as `scripts/build.sh` plus the documented CMake/Ninja and GTK/WebKitGTK prerequisites; the current build output is `build/bin/pluginhost.so`.
 - [ ] scripts/pack.ps1: writes dist\pluginhost-windows-x64.oxt (pack.ps1:8); copies build\bin\pluginhost.dll (pack.ps1:5, 15); substitutes platform "windows_x86_64" (pack.ps1:19); uses Compress-Archive (pack.ps1:23). Linux needs pack.sh: copy libpluginhost.so, substitute "linux_x86_64" in description.xml, zip, output dist/pluginhost-linux-x86_64.oxt.
 - [ ] scripts/install.ps1: dist\pluginhost-windows-x64.oxt (install.ps1:6), unopkg.exe (install.ps1:7). Linux needs install.sh with unopkg (no .exe) and the same -env:UserInstallation=file:// form.
 - [ ] scripts/uninstall.ps1: unopkg.exe (uninstall.ps1:6), file URL (uninstall.ps1:7). Linux needs uninstall.sh.
@@ -49,7 +51,7 @@ Scope: read-only. No file in C:\Oracle\plugin-host or C:\Oracle\lo was edited. N
 - [ ] .github/workflows/build-windows.yml: runs-on windows-latest (line 16), msiexec (lines 35-36), LibreOffice MSI (lines 32-34), Invoke-WebRequest (line 28), build/bin/*.dll upload (line 87), dist/*.oxt (line 88). Linux needs a second workflow (ubuntu) with apt packages libgtk-3-dev and libwebkit2gtk-4.1-dev, a LibreOffice deb or tarball SDK, and upload of libpluginhost.so and the Linux oxt. Repository has no Linux CI at all.
 - [ ] config/versions.json: tools have only Windows URLs and "local" paths (lines 5-6); libreoffice A and B have null install_path and sdk_path (lines 13-14). Linux entries missing (CMake and Ninja Linux builds, webkit2gtk-4.1 version, LibreOffice Linux install and SDK paths).
 - [ ] .bat files: none in the repository (checked the full file list).
-- [ ] No Linux build or quick-start document exists (see Task 3).
+- [x] No Linux build or quick-start document exists (see Task 3). `docs/LINUX_BUILD.md` and the Linux build/install/packaging scripts now cover the supported source and prebuilt paths; live UNO stages remain separate evidence gates.
 
 ## Task 3: repository hygiene
 
@@ -67,7 +69,7 @@ Scope: read-only. No file in C:\Oracle\plugin-host or C:\Oracle\lo was edited. N
 - [ ] Large files: only docs/API_INVENTORY.csv is over 100 KB (2,115 lines). docs/API_COVERAGE.csv is 2,115 lines and is also tracked. Not a problem by size; the inventory is regenerated by scripts/inventory.py.
 - [ ] Empty directories present on disk (not tracked by git): build/, dist/, logs/ (empty), and third_party/ content (untracked, see above).
 - [ ] TODO/FIXME/XXX/HACK in src/: one hit, src/context_menu.hxx:32 "TODO(stage 6 follow-up): click handling". In extension/: no hits. In scripts/: none.
-- [ ] Other "DRAFT" markers (not TODO): src/CMakeLists.txt:4 "DRAFT: not compiled yet"; scripts/run_all.ps1:3 "DRAFT: not run yet"; src/webhost_linux_webkitgtk.cxx:4 "DRAFT, NOT COMPILED".
+- [ ] Other historical "DRAFT" markers remain in the uncompiled WebKitGTK draft and Windows-only planning scripts. The active Linux CMake owner is `src/webhost_linux.cxx`; do not interpret the draft marker as evidence that the active backend is unbuilt.
 - [ ] tests/run_member.py:187 uses os.add_dll_directory only on Windows (guarded). Fine.
 
 ## Task 4: DECISION_LOG.md rows (yes / partly / no)
@@ -79,13 +81,13 @@ Scope: read-only. No file in C:\Oracle\plugin-host or C:\Oracle\lo was edited. N
 - [ ] Row 5 (UNCLASSIFIED treated as edit, read-only mode refuses it): PARTLY. extension/js/bridge.js:170 refuses names that are not read or edit in the allowlist (effectively UNCLASSIFIED = refused). No "read only" mode exists in src/ (grep for "read only" and "readOnly" returned nothing), though ADR-002 lists "Allow read only" as a user decision.
 - [ ] Row 6 (ForceRecalculate is not an edit): PARTLY. Rule text at docs/API_CLASSIFICATION_RULES.md:24-27 and inventory rows match for GetStartPage (M1608 read), GetEndPage (M1482 read), GetPageCount (M1556 read), ShowComment (M2002 UNCLASSIFIED), UpdateAllTOC (M2037 edit), ToFixed (M0164 edit), SetDropCap (M0328 edit). Mismatch: GroupDrawings (M0360) is read in docs/API_INVENTORY.csv but docs/API_CLASSIFICATION_RULES.md:27 says it stays edit. Ungroup (M0892) is read but the same line says it stays edit.
 - [ ] Row 7 (Asc.bridge and Api shim run side by side): YES. src/command_engine.cxx:298 (installBridgeScripts), :305 (installBridge), :402 (called in CommandEngine::run). extension/js/api_shim.js still defines Api.
-- [ ] Row 8 (Linux only, macOS out of scope): PARTLY. Code is portable: src/paths.cxx:46-74 (dladdr), :90-99 (fileUrl Linux branch, no percent-encoding), src/plugin_config.cxx:85-88 (std::filesystem), src/CMakeLists.txt:72 (links dl), tests/run_member.py:49 (Linux soffice default). The else branch in src/CMakeLists.txt:62-68 is used for any non-Windows platform, including macOS. Packaging is still Windows-only (see Task 2); docs/DECISION_LOG.md:30 lists it as open.
+- [ ] Row 8 (Linux only, macOS out of scope): PARTLY. Code is portable: src/paths.cxx:46-74 (dladdr), :90-99 (fileUrl Linux branch, no percent-encoding), src/plugin_config.cxx:85-88 (std::filesystem), src/CMakeLists.txt:72 (links dl), tests/run_member.py:49 (Linux soffice default). The else branch in src/CMakeLists.txt:62-68 is used for any non-Windows platform, including macOS. Linux packaging exists, but live Linux runtime validation and macOS exclusion remain open.
 - [ ] Row 9 (structs, Any, out-parameters refused): PARTLY, not verified. src/bridge_native.hxx:10 states the refusal. src/bridge_convert.cxx has explicit cases for scalars, enum, interface, sequence (lines 45-107). Grep found no STRUCT or ANY case and no "unsupported type" message. The default branch of the switch was not read.
-- [ ] Row 10 (compile and test on the Linux host): YES (docs only). docs/FULL_API_STATUS.md next steps. No Linux build or packaging files yet (Task 2).
+- [x] Row 10 (compile and test on the Linux host): Linux native build, packaging, and static/runtime-hardening gates now pass. Live UNO stage rows remain unverified and are tracked separately in `docs/PLAN_NEXT.md` and `docs/RESULTS.md`.
 - [ ] Row 11 (Document Builder run on the Linux host): YES (docs only). docs/FULL_API_STATUS.md, F6. Nothing in code.
 - [ ] Row 12 (internal distribution only): YES (docs only). docs/LICENSING.md; dist/ is empty.
 - [ ] Row 13 (pilot members = the ten shim methods in UNO_MAPPING): YES. docs/UNO_MAPPING.md lists 10 shim methods; extension/js/api_shim.js defines 10 (ApiRange.SetValue, GetValue; ApiWorksheet.GetName, GetRange; ApiParagraph.GetText, AddText; ApiDocument.GetElementsCount, GetElement; Api.GetActiveSheet, GetDocument; lines 33-80). Allowlist has 15 entries (extension/js/bridge_allowlist.json), matching the 15 rows in UNO_MAPPING.md:28-41.
-- [ ] Row 14 (WebKitGTK, CEF as fallback): PARTLY. Code: src/webhost_linux_webkitgtk.cxx exists (createWebHost at :433) and is compiled on non-Windows (src/CMakeLists.txt:64). No CEF code exists (fallback not implemented, not stated as implemented). Stale docs: docs/PROGRESS.md:23, docs/TEST_MATRIX_LINUX_MACOS.md:9, docs/PLAN_NEXT.md:123, src/webhost_stub.cxx:4-5.
+- [ ] Row 14 (WebKitGTK, CEF as fallback): PARTLY, with the active owner clarified. `src/webhost_linux.cxx` is compiled on Linux; `src/webhost_linux_webkitgtk.cxx` remains an uncompiled draft and no CEF fallback exists. The blocked sidebar/native-handle seam is documented; adding another browser backend is intentionally deferred.
 
 Extra (not in the log, but relevant to ADR-002 user decision):
 - [ ] ADR-002 user decision "default for plugins without hostPermissions is option A" (ADR-002:38-41): NO in code. src/protocol_adapter.cxx:52-61 returns false for an empty permission list, so such plugins are refused. docs/DECISION_LOG.md has no row for the option A decision (only the round 1 note at line 34-35).

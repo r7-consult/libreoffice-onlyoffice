@@ -3,8 +3,10 @@
 #include "json_mini.hxx"
 #include "log.hxx"
 #include "mainthread.hxx"
+#include "host_service.hxx"
 #include "protocol_adapter.hxx"
 
+#include <com/sun/star/beans/PropertyValue.hpp>
 #include <com/sun/star/util/URL.hpp>
 #include <cppuhelper/supportsservice.hxx>
 
@@ -25,7 +27,16 @@ MenuDispatch::MenuDispatch(const Reference<css::uno::XComponentContext>& ctx)
 {
 }
 
-void SAL_CALL MenuDispatch::initialize(const Sequence<css::uno::Any>&) {}
+void SAL_CALL MenuDispatch::initialize(const Sequence<css::uno::Any>& args)
+{
+    // ProtocolHandler passes the frame that dispatched the URL. The click must use that document's session.
+    for (const css::uno::Any& arg : args)
+    {
+        css::beans::PropertyValue prop;
+        if ((arg >>= prop) && prop.Name == "Frame")
+            m_xFrame.set(prop.Value, css::uno::UNO_QUERY);
+    }
+}
 
 Reference<css::frame::XDispatch> SAL_CALL MenuDispatch::queryDispatch(const css::util::URL& url, const OUString&, sal_Int32)
 {
@@ -56,11 +67,12 @@ void SAL_CALL MenuDispatch::dispatch(const css::util::URL& url, const Sequence<c
     }
     const std::string pluginId = rest.substr(0, colon);
     const std::string itemId = rest.substr(colon + 1);
-    logEvent("ctxmenu", "click", pluginId + "|" + itemId);
+    const std::string sessionKey = HostService::sessionKeyFor(m_xFrame, pluginId);
+    logEvent("ctxmenu", "click", sessionKey + "|" + itemId);
     // dispatch() may run on a remote thread; the web view and QuickJS belong to the main thread.
     const std::string payload = "{\"id\":\"" + jsonEscape(itemId) + "\"}";
-    postToMainThread([pluginId, payload]() {
-        ProtocolAdapter::instance().sendEvent(pluginId, "onContextMenuClick", payload);
+    postToMainThread([sessionKey, payload]() {
+        ProtocolAdapter::instance().sendEvent(sessionKey, "onContextMenuClick", payload);
     });
 }
 

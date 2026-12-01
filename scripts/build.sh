@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Configures and builds the pluginhost shared library with CMake (Ninja if present, otherwise Make). Release build.
 #
-# NOT RUN YET. Written without a Linux host; expect compile errors on the first run.
+# Measured Linux build path. The compiled backend is src/webhost_linux.cxx; src/webhost_linux_webkitgtk.cxx is an uncompiled draft.
 #
 # Order: scripts/fetch_quickjs.sh, scripts/gen_uno_headers.sh, then this script.
 #
@@ -69,7 +69,7 @@ elif [ ! -f "${GEN_DIR}/com/sun/star/uno/XInterface.hpp" ]; then
 fi
 [ -f "${QUICKJS_DIR}/CMakeLists.txt" ] || die "quickjs-ng not found in ${QUICKJS_DIR}. Run scripts/fetch_quickjs.sh first."
 
-# The Linux web host (src/webhost_linux_webkitgtk.cxx) needs these two pkg-config modules.
+# The compiled Linux web host (src/webhost_linux.cxx) uses these two pkg-config modules.
 pkg-config --exists gtk+-3.0 || die "pkg-config module gtk+-3.0 not found. apt-get install libgtk-3-dev"
 pkg-config --exists webkit2gtk-4.1 || die "pkg-config module webkit2gtk-4.1 not found. apt-get install libwebkit2gtk-4.1-dev"
 echo "gtk+-3.0 $(pkg-config --modversion gtk+-3.0), webkit2gtk-4.1 $(pkg-config --modversion webkit2gtk-4.1)"

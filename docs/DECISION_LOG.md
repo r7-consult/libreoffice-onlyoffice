@@ -19,15 +19,16 @@ Decisions taken by the user, with the code or document each one changed. Newest 
 | 11 | Who runs Document Builder for expectations (F6) | The Linux host, after the full code is complete. | `docs/FULL_API_STATUS.md` (next steps) |
 | 12 | Distribution | Internal only for now. | This log |
 | 13 | Pilot members | The ten shim methods already mapped in `docs/UNO_MAPPING.md`. | `docs/UNO_MAPPING.md` |
-| 14 | Linux web host | **WebKitGTK** (webkit2gtk-4.1) in a GtkPlug on the X11 window, CEF as fallback. Approved 2026-11-28. The embedding check on the Linux host decides it. | `src/webhost_linux_webkitgtk.cxx`, `src/CMakeLists.txt` |
+| 14 | Linux web host | **WebKitGTK** (webkit2gtk-4.1) is the selected browser layer. The active compiled backend is `src/webhost_linux.cxx`; it attempts `GtkPlug` and uses an undocked window when no child X11 handle is exposed. The old `src/webhost_linux_webkitgtk.cxx` draft was removed (R12); no CEF fallback is implemented. | `src/webhost_linux.cxx`, `src/CMakeLists.txt` |
 
-Status of this round: items 1, 5, 6, 7, 8 and 14 are implemented in source (not compiled). Items 2, 3 are recorded in ADR-002 and
-the prompt is not built yet. Items 4, 9–13 are recorded only.
+Status of this round: items 1, 5, 6, 7, 8 and 14 have source/build evidence; the GTK3 sidebar seam remains an open
+runtime gate. Items 2, 3 are recorded in ADR-002 and the prompt is not built yet. Items 4, 9–13 are recorded only.
 
 ## Open (not decided)
 
 - ADR-002: the wording of the prompt (after item 3 is built).
-- Linux packaging: the manifest and `pluginhost.components` still name `pluginhost.dll` and `windows_x86_64`.
+- Linux packaging: the tracked manifest and `pluginhost.components` are Windows templates by design; `pack.sh` writes
+  Linux metadata into the staging directory and the Linux package/install gate is measured PASS.
 
 ## 2026-11-28 (round 1)
 

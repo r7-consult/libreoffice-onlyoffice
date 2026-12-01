@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds dist/pluginhost-linux_x86_64.oxt from extension/ and the built shared library.
 #
-# NOT RUN YET. Written without a Linux host.
+# Linux packaging is implemented and covered by the consolidated static gate.
 #
 # The tracked files in extension/ stay Windows files. Three of them are rewritten for Linux in the STAGING copy
 # (build/oxt) with sed:
@@ -118,8 +118,8 @@ run_to "${STAGE}/description.xml" \
 # --- check the result ---------------------------------------------------------
 grep -q "platform=${PLATFORM}\"" "${STAGE}/META-INF/manifest.xml" \
     || die "manifest.xml: platform=${PLATFORM} not found after sed (did the tracked file change?)"
-if grep -qi 'windows' "${STAGE}/META-INF/manifest.xml"; then
-    die "manifest.xml still mentions windows"
+if grep -qi 'platform=windows_' "${STAGE}/META-INF/manifest.xml"; then
+    die "manifest.xml still contains a Windows platform tag"
 fi
 grep -q "uri=\"${LIB_NAME}\"" "${STAGE}/pluginhost.components" \
     || die "pluginhost.components: uri=\"${LIB_NAME}\" not found after sed (did the tracked file change?)"

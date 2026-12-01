@@ -1,13 +1,16 @@
 #include "plugin_config.hxx"
 
 #include "json_mini.hxx"
-#include "log.hxx"
 #include "paths.hxx"
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace pluginhost
 {
@@ -23,23 +26,12 @@ bool readFile(const std::string& path, std::string& out)
     out = buf.str();
     return true;
 }
-
-// DNS label: 1-63 letters, digits or '-', not starting or ending with '-'.
-bool isHostLabel(const std::string& s)
-{
-    if (s.empty() || s.size() > 63 || s.front() == '-' || s.back() == '-')
-        return false;
-    for (const unsigned char c : s)
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-'))
-            return false;
-    return true;
-}
 }
 
 bool loadPluginConfig(const std::string& installDir, PluginConfig& out, std::string& error)
 {
     std::string text;
-    const std::string path = joinPath(installDir, "config.json");
+    const std::string path = pathJoin(installDir, "config.json");
     if (!readFile(path, text))
     {
         error = "cannot read " + path;
@@ -100,32 +92,43 @@ bool loadPluginConfig(const std::string& installDir, PluginConfig& out, std::str
 std::vector<PluginConfig> scanPlugins(const std::string& root)
 {
     std::vector<PluginConfig> result;
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    if (!fs::is_directory(root, ec))
-        return result;
     std::vector<std::string> folders;
-    for (const fs::directory_entry& entry : fs::directory_iterator(root, ec))
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd{};
+    HANDLE h = FindFirstFileA((root + "\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return result;
+    do
     {
-        // Real directories only: a symlink could point a plugin folder at an arbitrary place.
-        if (entry.symlink_status(ec).type() == fs::file_type::directory)
-            folders.push_back(entry.path().filename().string());
-    }
+        const std::string name = fd.cFileName;
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && name != "." && name != "..")
+            folders.push_back(name);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
     std::sort(folders.begin(), folders.end());
     for (const std::string& f : folders)
     {
-        // The folder name becomes the host name <folder>.plugin.invalid. Anything that is not a DNS label (for example
-        // a "{GUID}" folder) cannot be served, so it is skipped with a message instead of failing later in the web view.
-        if (!isHostLabel(f))
-        {
-            logEvent("config", "error", "plugin folder name is not a valid host label (a-z, 0-9, '-'; max 63): " + f);
-            continue;
-        }
         PluginConfig cfg;
         std::string err;
-        if (loadPluginConfig(joinPath(root, f), cfg, err))
+        if (loadPluginConfig(root + "\\" + f, cfg, err))
             result.push_back(cfg);
     }
+#else
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(root, ec))
+        if (entry.is_directory())
+            folders.push_back(entry.path().filename().string());
+    if (ec)
+        return result;
+    std::sort(folders.begin(), folders.end());
+    for (const std::string& f : folders)
+    {
+        PluginConfig cfg;
+        std::string err;
+        if (loadPluginConfig(pathJoin(root, f), cfg, err))
+            result.push_back(cfg);
+    }
+#endif
     return result;
 }
 }

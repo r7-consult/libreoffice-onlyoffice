@@ -10,7 +10,7 @@
 #include <com/sun/star/lang/XServiceInfo.hpp>
 #include <com/sun/star/script/XInvocation.hpp>
 #include <com/sun/star/uno/XComponentContext.hpp>
-#include <cppuhelper/implbase.hxx>
+#include <cppuhelper/implbase2.hxx>
 #include <rtl/ustring.hxx>
 
 namespace pluginhost
@@ -19,7 +19,7 @@ namespace pluginhost
 // rtl::OUString. This file and test_runner.cxx use the short name.
 using ::rtl::OUString;
 
-class TestRunner : public cppu::WeakImplHelper<css::script::XInvocation, css::lang::XServiceInfo>
+class TestRunner : public cppu::WeakImplHelper2<css::script::XInvocation, css::lang::XServiceInfo>
 {
 public:
     explicit TestRunner(const css::uno::Reference<css::uno::XComponentContext>& ctx);

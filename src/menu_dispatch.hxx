@@ -8,10 +8,11 @@
 
 #include <com/sun/star/frame/XDispatch.hpp>
 #include <com/sun/star/frame/XDispatchProvider.hpp>
+#include <com/sun/star/frame/XFrame.hpp>
 #include <com/sun/star/lang/XInitialization.hpp>
 #include <com/sun/star/lang/XServiceInfo.hpp>
 #include <com/sun/star/uno/XComponentContext.hpp>
-#include <cppuhelper/implbase.hxx>
+#include <cppuhelper/implbase4.hxx>
 #include <rtl/ustring.hxx>
 
 namespace pluginhost
@@ -19,8 +20,8 @@ namespace pluginhost
 // SDK builds (no LIBO_INTERNAL_ONLY) have no global OUString: only rtl::OUString exists (rtl/ustring.hxx).
 using ::rtl::OUString;
 
-class MenuDispatch : public cppu::WeakImplHelper<css::frame::XDispatchProvider, css::frame::XDispatch,
-                                                  css::lang::XInitialization, css::lang::XServiceInfo>
+class MenuDispatch : public cppu::WeakImplHelper4<css::frame::XDispatchProvider, css::frame::XDispatch,
+                                                    css::lang::XInitialization, css::lang::XServiceInfo>
 {
 public:
     explicit MenuDispatch(const css::uno::Reference<css::uno::XComponentContext>& ctx);
@@ -50,5 +51,6 @@ public:
 
 private:
     css::uno::Reference<css::uno::XComponentContext> m_xContext;
+    css::uno::Reference<css::frame::XFrame> m_xFrame;
 };
 }

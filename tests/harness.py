@@ -17,6 +17,17 @@ import time
 PORT = int(os.environ.get("PLUGINHOST_PORT", "2202"))
 
 
+def _ensure_ure_bootstrap():
+    # The pyuno client must bootstrap its type description manager from the same
+    # LibreOffice tree it talks to. Without URE_BOOTSTRAP the local bootstrap and
+    # the remote server can mismatch and every remote createInstance kills the
+    # URP bridge ("Binary URP bridge disposed during call").
+    if os.name != "nt" and not os.environ.get("URE_BOOTSTRAP"):
+        fundamental = os.path.join(_lo_program(), "fundamentalrc")
+        if os.path.isfile(fundamental):
+            os.environ["URE_BOOTSTRAP"] = "vnd.sun.star.pathname:" + fundamental
+
+
 def _lo_program():
     p = os.environ.get("LO_PROGRAM")
     if not p or not os.path.isdir(p):
@@ -24,10 +35,41 @@ def _lo_program():
     return p
 
 
+def _soffice_executable():
+    override = os.environ.get("LO_EXECUTABLE")
+    if override:
+        return override
+    name = "soffice.exe" if os.name == "nt" else "soffice"
+    return os.path.join(_lo_program(), name)
+
+
+_ensure_ure_bootstrap()
+
+
+sys.path.insert(0, _lo_program())
+import uno  # noqa: E402  (LibreOffice's python only)
+
+
+def _require_linux_display():
+    if os.name == "nt":
+        return
+    display = os.environ.get("DISPLAY")
+    if not display:
+        raise RuntimeError("DISPLAY is not set. Linux panel tests need an X11 or XWayland session.")
+
+
+def linux_plugin_environment():
+    """The variables the panel reads; subprocess.Popen drops the parent's last profile exports."""
+    env = dict(os.environ)
+    env.setdefault("SAL_USE_VCLPLUGIN", "gtk3")
+    env.setdefault("GDK_BACKEND", "x11")
+    return env
+
+
 def _import_uno():
-    # uno.py lives in the LibreOffice program directory.
-    sys.path.insert(0, _lo_program())
-    import uno  # noqa: E402
+    # uno.py lives in the LibreOffice program directory. This must run at module import time:
+    # UNO builds its exception classes in the namespace of the importing module, and importing
+    # inside a function made tracebacks print "harness.com.sun.star..." instead of "uno.com...".
     return uno
 
 
@@ -40,13 +82,15 @@ class Office:
         self.uno = _import_uno()
 
     def start(self, timeout=60):
+        _require_linux_display()
         profile = os.environ["PLUGINHOST_PROFILE_DIR"].replace("\\", "/")
-        soffice = os.path.join(_lo_program(), "soffice.exe")
+        soffice = _soffice_executable()
         accept = f"socket,host=localhost,port={PORT};urp;"
         self.proc = subprocess.Popen(
             [soffice, "--norestore", "--nologo", "--nodefault",
              f"-env:UserInstallation=file:///{profile}",
-             f"--accept={accept}"])
+             f"--accept={accept}"],
+            env=None if os.name == "nt" else linux_plugin_environment())
         local = self.uno.getComponentContext()
         resolver = local.ServiceManager.createInstanceWithContext(
             "com.sun.star.bridge.UnoUrlResolver", local)
@@ -104,11 +148,27 @@ def read_log_lines():
         return [line.rstrip("\n") for line in f]
 
 
+def log_mark():
+    """A stable offset for assertions that must ignore earlier runs in an appended log."""
+    return len(read_log_lines())
+
+
 def wait_for_log(predicate, timeout=30):
     deadline = time.time() + timeout
     while time.time() < deadline:
         lines = read_log_lines()
         hit = [l for l in lines if predicate(l)]
+        if hit:
+            return hit
+        time.sleep(0.5)
+    return []
+
+
+def wait_for_new_log(mark, predicate, timeout=30):
+    """Waits for a matching line appended at or after `mark`."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        hit = [l for l in read_log_lines()[mark:] if predicate(l)]
         if hit:
             return hit
         time.sleep(0.5)
@@ -127,5 +187,18 @@ def dispatch(office, frame, command_url):
 
 
 def show_sidebar_deck(office, frame, deck_id="PluginHostDeck"):
-    """Makes the sidebar show the given deck (SidebarDeck.<id> command)."""
+    """Makes the sidebar show the given deck.
+
+    The `.uno:SidebarDeck.*` dispatch does not switch decks over URP on 25.2 (measured:
+    only the restore fallback works), so the controller API is tried first and the dispatch
+    is kept as a fallback for older trees where it is the working route.
+    """
+    try:
+        controller = frame.getController()
+        sidebar = controller.getSidebar()
+        if sidebar:
+            sidebar.getDecks().getByName(deck_id).activate(True)
+            return
+    except Exception:  # noqa: BLE001 - fall back to the dispatch route
+        pass
     dispatch(office, frame, f".uno:SidebarDeck.{deck_id}")
