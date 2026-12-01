@@ -139,6 +139,10 @@ Not knowable in advance. Rules:
 4. Grow the `Api` shim and the `executeMethod` table by measured need. Only add what the 3 plugins call.
 5. Dynamic context menu items (changing per selection): implement only if one of the 3 plugins needs it.
 
+Status 2026-12-01: DONE for the measured surface — 3 real plugins load clean (Writer+Calc), and the
+inventoried interaction-method surface (6 methods) is implemented and measured (`docs/RESULTS.md` slices 1-3,
+probe plugin `tests/plugins/probe-real`, gate `tests/test_stage14.py`). The only un-automated path is a manual
+context-menu click-through.
 **Done when:** 3 real plugins run, or each failure is listed with its cause.
 
 ---
