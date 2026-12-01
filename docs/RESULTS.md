@@ -80,3 +80,17 @@ Session-key boundary hardening: PASS. `HostService::splitSessionKey()` rejects e
 ## Consolidated next-task decision (2026-12-01)
 
 The undocked Linux live matrix is complete: stages 1-12, restore-crash reproducer, cold-start/memory measurements, and the two-release OXT row are all measured PASS on current bits. Sidebar docking stays `FAIL (seam)`. No backend redesign or new browser backend is authorized.
+
+## Real ONLYOFFICE plugin load matrix (2026-12-01, Phase 5 first slice)
+
+Three unmodified plugins from ONLYOFFICE/sdkjs-plugins were installed into the live plugins root and loaded on LibreOffice 25.2.3.2 via the UNO harness (Writer + Calc each, log `/tmp/ph-run/realplug.log`):
+
+| Plugin | Category | Writer | Calc | Protocol/command failures at load |
+|---|---|---|---|---|
+| `helloworld` | simple | PASS | PASS | none (`protocol\|handshake`, panel/webhost created, page hidden cleanly on doc close) |
+| `context_menu_example` | context menu | PASS | PASS | none at load; interactive menu-click path needs manual follow-up |
+| `example_search_replace` | callCommand-heavy | PASS | PASS | none at load; command dispatch happens on user action, needs manual follow-up |
+
+Load-path compatibility measured clean: config.json parsing (real ONLYOFFICE keys like `isViewer`, `EditorsSupport`, `variations` tolerated), handshake, panel/browser lifecycle, and session isolation all behaved identically to the hello fixture. Interaction-path gaps (context-menu click, executeMethod calls from plugin buttons) remain the follow-up slice of Phase 5 and must be measured before any API-shim growth.
+
+Phase 6 gap re-check: the native "plugin stopped" failure page already exists (`WebHostLinux::showFailurePage`, `src/webhost_linux.cxx:477`) with two renderer restarts before it appears — recorded as DONE, not open. QuickJS JSON replacement and shared browser process remain deferred (no measured failure / gated on Windows stage 7 respectively).
