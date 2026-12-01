@@ -94,3 +94,17 @@ Three unmodified plugins from ONLYOFFICE/sdkjs-plugins were installed into the l
 Load-path compatibility measured clean: config.json parsing (real ONLYOFFICE keys like `isViewer`, `EditorsSupport`, `variations` tolerated), handshake, panel/browser lifecycle, and session isolation all behaved identically to the hello fixture. Interaction-path gaps (context-menu click, executeMethod calls from plugin buttons) remain the follow-up slice of Phase 5 and must be measured before any API-shim growth.
 
 Phase 6 gap re-check: the native "plugin stopped" failure page already exists (`WebHostLinux::showFailurePage`, `src/webhost_linux.cxx:477`) with two renderer restarts before it appears — recorded as DONE, not open. QuickJS JSON replacement and shared browser process remain deferred (no measured failure / gated on Windows stage 7 respectively).
+
+## Real-method interaction probe (2026-12-01, Phase 5 second slice)
+
+`tests/plugins/probe-real/` deterministically calls the exact `executeMethod` names used by the real plugins at interaction time (context_menu_example, example_search_replace). Live on LibreOffice 25.2.3.2, Writer + Calc (`PLUGINHOST_PLUGIN=probe-real`, stage1 harness PASS for both, log `/tmp/ph-run/probe-real.log`):
+
+| Method | Result | Meaning |
+|---|---|---|
+| `GetCurrentWord` | undefined (error path) | not implemented in `document_bridge.cxx` — shim gap |
+| `ReplaceCurrentWord` | undefined (error path) | shim gap |
+| `GetImageDataFromSelection` | undefined (error path) | shim gap |
+| `UpdateContextMenuItem` | undefined (error path) | shim gap |
+| `AddContextMenuItem` | `true` | supported via context-menu path |
+
+Measured shim-growth need (per PLAN_NEXT Phase 5 rule: add only what real plugins call): `GetCurrentWord`, `ReplaceCurrentWord`, `GetImageDataFromSelection`, `UpdateContextMenuItem` are the first candidates, prioritized by which plugin features matter. `AddContextMenuItem` confirms the menu path already works with unmodified plugin call shapes.
