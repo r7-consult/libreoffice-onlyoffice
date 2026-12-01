@@ -13,6 +13,9 @@
 #include <com/sun/star/text/XTextViewCursor.hpp>
 #include <com/sun/star/text/XWordCursor.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
+#include <com/sun/star/datatransfer/DataFlavor.hpp>
+#include <com/sun/star/datatransfer/XTransferable.hpp>
+#include <com/sun/star/datatransfer/XTransferableSupplier.hpp>
 #include <com/sun/star/uno/Exception.hpp>
 #include <com/sun/star/uno/Reference.hxx>
 #include <rtl/ustring.hxx>
@@ -47,6 +50,46 @@ std::string argString(const JsonValue& args, size_t index)
     if (!args.isArray() || index >= args.array.size() || !args.array[index].isString())
         throw std::runtime_error("expected string argument");
     return args.array[index].str;
+}
+
+// Base64 for the GetImageDataFromSelection payload. Self-contained, matching the bridge's
+// existing small-helper style (jsonEscape, utf8ToOUString).
+std::string encodeBase64(const css::uno::Sequence<sal_Int8>& bytes)
+{
+    static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const sal_Int8* p = bytes.getConstArray();
+    std::size_t n = static_cast<std::size_t>(bytes.getLength());
+    std::string out;
+    out.reserve(((n + 2) / 3) * 4);
+    std::size_t i = 0;
+    while (i + 3 <= n)
+    {
+        unsigned v = (static_cast<unsigned char>(p[i]) << 16)
+                     | (static_cast<unsigned char>(p[i + 1]) << 8)
+                     | static_cast<unsigned char>(p[i + 2]);
+        out += table[(v >> 18) & 63];
+        out += table[(v >> 12) & 63];
+        out += table[(v >> 6) & 63];
+        out += table[v & 63];
+        i += 3;
+    }
+    if (n - i == 1)
+    {
+        unsigned v = static_cast<unsigned char>(p[i]) << 16;
+        out += table[(v >> 18) & 63];
+        out += table[(v >> 12) & 63];
+        out += "==";
+    }
+    else if (n - i == 2)
+    {
+        unsigned v = (static_cast<unsigned char>(p[i]) << 16)
+                     | (static_cast<unsigned char>(p[i + 1]) << 8);
+        out += table[(v >> 18) & 63];
+        out += table[(v >> 12) & 63];
+        out += table[(v >> 6) & 63];
+        out += "=";
+    }
+    return out;
 }
 
 // A word cursor anchored at the caret, cloned from the view cursor so moving it does not
@@ -105,6 +148,33 @@ try
         word->gotoEndOfWord(true);
         word->setString(utf8ToOUString(text));
         return "true";
+    }
+    if (name == "GetImageDataFromSelection")
+    {
+        // The controller's transferable already encodes "what is selected" for Writer and Calc,
+        // including graphical selections, so cursor/shape distinctions stay inside UNO.
+        Reference<css::frame::XModel> model = HostService::instance().modelFor(sessionKey);
+        if (!model.is())
+            throw std::runtime_error("no document for this plugin session");
+        Reference<css::frame::XController> controller = model->getCurrentController();
+        Reference<css::datatransfer::XTransferableSupplier> supplier(controller, UNO_QUERY);
+        if (!supplier.is())
+            throw std::runtime_error("controller does not support transferables");
+        Reference<css::datatransfer::XTransferable> transferable = supplier->getTransferable();
+        if (!transferable.is())
+            throw std::runtime_error("selection is not transferable");
+        css::uno::Sequence<css::datatransfer::DataFlavor> flavors = transferable->getTransferDataFlavors();
+        for (sal_Int32 f = 0; f < flavors.getLength(); ++f)
+        {
+            if (flavors[f].MimeType != "image/png")
+                continue;
+            css::uno::Any data = transferable->getTransferData(flavors[f]);
+            css::uno::Sequence<sal_Int8> bytes;
+            if (!(data >>= bytes) || bytes.getLength() == 0)
+                throw std::runtime_error("image/png flavor delivered no bytes");
+            return "\"" + encodeBase64(bytes) + "\"";
+        }
+        throw std::runtime_error("selection contains no image");
     }
 #ifdef PH_TEST_HOOKS
     if (name == "LogTest")

@@ -12,7 +12,6 @@
   var steps = [
     ["current_word", "GetCurrentWord", []],
     ["replace_word", "ReplaceCurrentWord", ["probed"]],
-    ["image_data", "GetImageDataFromSelection", []],
     ["update_menu", "UpdateContextMenuItem", [{ items: [{ id: "probe-1", text: "Probe" }] }]],
     ["add_menu", "AddContextMenuItem", [{ items: [{ id: "probe-2", text: "Probe add" }] }]]
   ];
@@ -29,5 +28,20 @@
       });
     }
     next();
+    // GetImageDataFromSelection needs an image to be inserted and selected by the harness
+    // while this page is live, so poll instead of calling once.
+    var tries = 0;
+    (function pollImage() {
+      tries++;
+      Asc.plugin.executeMethod("GetImageDataFromSelection", [], function (result) {
+        if (result !== undefined && result !== null) {
+          report("image_data", { bytes: String(result).length, head: String(result).slice(0, 16) });
+        } else if (tries < 40) {
+          setTimeout(pollImage, 500);
+        } else {
+          report("image_data", "no-image-in-timeout");
+        }
+      });
+    })();
   };
 })();

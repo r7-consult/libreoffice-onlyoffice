@@ -191,6 +191,7 @@ void ProtocolAdapter::handleExecuteMethod(const std::string& sessionKey, long lo
     }
     catch (const std::exception& e)
     {
+        logEvent("protocol", "method-error", name + "|" + e.what());
         sendResult(sessionKey, "method_result", id, "null", e.what());
     }
 }
