@@ -118,3 +118,12 @@ Implemented in `src/document_bridge.cxx` via a caret-anchored `XWordCursor` clon
 Implemented in `extension/content/runtime.js`: `UpdateContextMenuItem` now maps to the same replace-semantics `contextMenu` message path as `AddContextMenuItem` (host cache is replaced on the next context-menu request; no host-side change needed). Measured live on 25.2.3.2 with `tests/plugins/probe-real` after rebuild/repack/reinstall: `update_menu` → `true` on Writer AND Calc, `add_menu` → `true`, `current_word` correctly errors on Calc (Writer-only contract), `replace_word` → `true` on Writer. Gates: `node tests/test_runtime.js` PASS, `scripts/run_stage_tests.sh` PASS.
 
 One measured shim gap remains: `GetImageDataFromSelection`. It needs UNO image extraction (selection graphic → byte stream → base64) — a distinct seam from the text-cursor bridge, deferred to its own slice rather than half-implemented.
+
+## Regression certification after shim commits (2026-12-01)
+
+Full live stage matrix re-run after shim slices 1-2 (`GetCurrentWord`, `ReplaceCurrentWord`, `UpdateContextMenuItem`):
+
+- LibreOffice 25.2.3.2: stages 1,3,4,5,7,8,9,10,12,13 PASS; stage 11 FAILed twice with `Binary URP bridge already disposed` in the harness (died before any product assertion), then PASS on a clean re-run with the identical binary/profile (`pass: true`) — environmental harness flake, not product regression.
+- LibreOffice 25.8.7.3: all 11 stages PASS on the first run (`/tmp/ph-run/matrix-258.log`, per-stage `.out` files).
+
+Operational note: the stage tests depend on `PLUGINHOST_PLUGIN=hello` because `scanPlugins()` picks the first package alphabetically when the variable is unset — with the new real-plugin folders in the shared runtime plugins root, that would be `context_menu_example`. `tests/test_stage12.py` already self-pins `hello-deny`; the matrix runner pins `hello` for all other stages. No source change needed.
