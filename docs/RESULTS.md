@@ -112,3 +112,9 @@ Measured shim-growth need (per PLAN_NEXT Phase 5 rule: add only what real plugin
 ## Shim growth slice 1 (2026-12-01): GetCurrentWord / ReplaceCurrentWord
 
 Implemented in `src/document_bridge.cxx` via a caret-anchored `XWordCursor` cloned from the view cursor (the user's selection is not hijacked). Measured live on 25.2.3.2 with `tests/plugins/probe-real` after rebuild/repack/reinstall (`.so` md5 `d33e1b17…` verified in the installed OXT cache): `current_word` `""` on an empty Writer doc (success, no crash), `replace_word` `true`, and Calc/stage1 PASS both. `GetImageDataFromSelection` and `UpdateContextMenuItem` remain the measured gaps for slice 2. Static gate `scripts/run_stage_tests.sh` PASS.
+
+## Shim growth slice 2 (2026-12-01): UpdateContextMenuItem
+
+Implemented in `extension/content/runtime.js`: `UpdateContextMenuItem` now maps to the same replace-semantics `contextMenu` message path as `AddContextMenuItem` (host cache is replaced on the next context-menu request; no host-side change needed). Measured live on 25.2.3.2 with `tests/plugins/probe-real` after rebuild/repack/reinstall: `update_menu` → `true` on Writer AND Calc, `add_menu` → `true`, `current_word` correctly errors on Calc (Writer-only contract), `replace_word` → `true` on Writer. Gates: `node tests/test_runtime.js` PASS, `scripts/run_stage_tests.sh` PASS.
+
+One measured shim gap remains: `GetImageDataFromSelection`. It needs UNO image extraction (selection graphic → byte stream → base64) — a distinct seam from the text-cursor bridge, deferred to its own slice rather than half-implemented.

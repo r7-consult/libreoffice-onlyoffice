@@ -134,6 +134,15 @@
       if (typeof callback === "function") done.then(callback);
       return done;
     }
+    if (name === "UpdateContextMenuItem") {
+      // ONLYOFFICE draft semantics: the plugin sends the full item list again; the host cache
+      // is replaced on the next context-menu request. Same message path as AddContextMenuItem.
+      var upd = (params || [])[0] || {};
+      Asc.plugin.setContextMenuItems(flattenMenu(upd.items, []));
+      var updated = Promise.resolve(true);
+      if (typeof callback === "function") updated.then(callback);
+      return updated;
+    }
     return request("executeMethod", { name: name, args: params || [] }, callback);
   };
 
