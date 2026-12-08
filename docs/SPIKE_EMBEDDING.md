@@ -38,6 +38,7 @@ Measured result from the available Linux environment:
 | Front end | XID obtained | xwininfo sees it | Plug embedded | Page visible | Notes |
 |---|---|---|---|---|---|
 | gtk3 / X11 via Xvfb | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; relocated LibreOffice 25.2.3.2 returned `child XID none`. |
+| gtk3 / X11 via Xvfb | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; LibreOffice 24.2.7.2 returned `a-no-handle` (`parent` and `child` XID none). |
 | gtk3 / XWayland | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; relocated LibreOffice 25.2.3.2 returned `child XID none`. |
 
 The `kf5`/`qt5` front ends were not installed, so the Qt/KDE path remains unmeasured. Native Wayland and
