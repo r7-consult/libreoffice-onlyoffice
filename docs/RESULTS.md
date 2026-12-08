@@ -4854,7 +4854,9 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   office was still alive 6 s after `terminate()`, but text-selection and no-clipboard-owner controls
   behaved the same, and the captured main thread was idle in the GTK event loop with no Writer
   clipboard frame. That shutdown delay is therefore not attributed to the recorded
-  `SwFEShell::GetObjCntTypeOfSelection` fault.
+  `SwFEShell::GetObjCntTypeOfSelection` fault. Ten more trials with a fresh profile each (five
+  same-title command runs and five matched-close runs with PropertyDeck, Undo/Redo and a cleared
+  modified flag) all passed with no dump: **eighteen shutdown runs** without a recurrence.
 
 The recorded failures were intermittent (2/6 and 1/6 for the open, one shutdown fault), so six clean-ish
 trials and one shutdown run do not close item 102. They also give no new stack to attribute. Keep the
