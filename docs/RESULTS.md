@@ -4802,7 +4802,9 @@ with the pinned `onlyoffice.github.io` `sdkjs-plugins/content` checkout (`82f334
 `dbus-run-session` + Xvfb reached every flushed marker: command `ok`, date checks, one Undo title,
 ODS store, Undo, post-case assertions, close, reopen, reopened-state read and close. It printed
 `ISO date ODS reopen verified: B3:D3 dates and E3 sentinel`, `PASS Date Picker iso-format` and exited 0.
-This is one run on 24.2.7; the 25.2.3.2 timeout that item 104 targets was not reproduced here.
+On the extracted 25.2.3.2 runtime (`bbb074479178df812d175f709636b368952c2ce3`, same OXT
+`9c078c3b…`) the same flow also reached every marker, printed `PASS Date Picker iso-format` and exited 0
+in one run; the earlier 25.2.3.2 timeout did not reproduce. One passing run does not close item 104.
 
 The GTK3 sidebar seam is unchanged (`plug-rejected`, floating window). ATK/GLib critical lines appear
 during the Date Picker run and do not change its exit status; a child process printed
