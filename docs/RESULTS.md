@@ -4849,7 +4849,12 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   (`xclip`) for the whole run (the wrapper's 143 came from its own `pkill -f` matching its shell, after
   the test had printed PASS). The `SwFEShell::GetObjCntTypeOfSelection` fault did not recur under
   either condition. The matched-close control (`tests/test_command_rollback_matched_close.py`) also
-  passed on 25.8.7.3 (exit 0, no dump, empty X11 clipboard owners).
+  passed on 25.8.7.3 (exit 0, no dump, empty X11 clipboard owners). A targeted probe (an embedded
+  graphic selected, a live clipboard owner kept through shutdown) produced **no minidump**: the
+  office was still alive 6 s after `terminate()`, but text-selection and no-clipboard-owner controls
+  behaved the same, and the captured main thread was idle in the GTK event loop with no Writer
+  clipboard frame. That shutdown delay is therefore not attributed to the recorded
+  `SwFEShell::GetObjCntTypeOfSelection` fault.
 
 The recorded failures were intermittent (2/6 and 1/6 for the open, one shutdown fault), so six clean-ish
 trials and one shutdown run do not close item 102. They also give no new stack to attribute. Keep the
