@@ -1452,9 +1452,9 @@
      `tests/test_upstream_datepicker.py` around the post-command assertions, save, Undo, close
      and reopen. On the newly installed 24.2.7 runtime the whole ISO flow reached every marker
      and passed (ODS reopen verified, exit 0); see [bring-up](RESULTS.md#linux-runtime-bring-up-on-libreoffice-2427-2026-12-08).
-     A subsequent single 25.2.3.2 run also reached every marker and passed (exit 0), so the earlier
-     timeout did not reproduce; one pass does not close the item. Keep the markers, and do not widen
-     the timeout or change the host on this evidence.
+     Four consecutive 25.2.3.2 runs reached every marker and passed (exit 0 each), so the earlier
+     timeout has not recurred; the item stays open only because the original failure was never
+     re-observed. Keep the markers, and do not widen the timeout or change the host on this evidence.
      [Receipts](RESULTS.md#linux-oxt-loader-paths).
 
 ## Consolidation after slice 43 (2026-12-05): challenge pass, four candidates, slice 44 = the Calc `num2word`/`fixer`/`symboltable` gap
