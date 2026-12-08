@@ -1436,6 +1436,7 @@
     nested GTK clipboard loop under `loadComponentFromURL`, with no host frame. In a further trial
     that hang ended in a retained minidump on the same thread (GTK clipboard wait →
     JavaScriptCore `WTF::RunLoop::isCurrent()` → `abort`), connecting the hang and abort evidence.
+    A second dump (Calc open) matches the first at every top frame; only the document module differs.
     The Writer shutdown crash still has no recurrence; the item stays open for it.
     [Stacks and failed runs](RESULTS.md#writer-smart-replacement-on-linux),
     [recheck](RESULTS.md#linux-runtime-bring-up-on-libreoffice-2427-2026-12-08).
