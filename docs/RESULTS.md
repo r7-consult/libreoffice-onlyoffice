@@ -4809,3 +4809,18 @@ in one run; the earlier 25.2.3.2 timeout did not reproduce. One passing run does
 The GTK3 sidebar seam is unchanged (`plug-rejected`, floating window). ATK/GLib critical lines appear
 during the Date Picker run and do not change its exit status; a child process printed
 `A connection to the bus can't be made` after the PASS line.
+
+**Item 102 recheck on 25.8.7.3 (`30742500f2d3…`), 2026-12-08.** Same OXT `9c078c3b…`, fresh profiles,
+hooks off, GTK3 under Xvfb and a private D-Bus session.
+
+- **Document-open abort, remote UNO** (`tests/test_get_selected_text.py --open=uno`,
+  `get-selected-text`): six trials, **5 PASS and 1 FAIL**, **0 crashes and 0 dumps**. The failure
+  (`ph-102a-run2.log`) was a panel handshake race: the test found a stale
+  `command|ok|get-selected-text` line instead of a fresh handshake, the office exited 0 and wrote no
+  dump. It is not the recorded SIGABRT on `cppu_threadpool`.
+- **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): one run,
+  **PASS**, office exit 0, **no dump**. The `SwFEShell::GetObjCntTypeOfSelection` fault did not recur.
+
+The recorded failures were intermittent (2/6 and 1/6 for the open, one shutdown fault), so six clean-ish
+trials and one shutdown run do not close item 102. They also give no new stack to attribute. Keep the
+reproducers and dump retention; the next recurrence is the evidence to compare.
