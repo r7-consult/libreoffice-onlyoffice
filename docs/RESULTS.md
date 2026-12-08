@@ -4822,7 +4822,13 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   2 timeouts (rc=124) whose last line was `document open begin mode=uno kind=calc`; both hung inside
   the remote-UNO open (consistent with the recorded clipboard-wait hang) and were killed by the outer
   timeout with no dump. Across sixteen trials: 13 PASS, 2 open hangs, 1 handshake race, and
-  **no SIGABRT or dump**.
+  **no SIGABRT or dump**. A watcher then attached `gdb` to the stuck `soffice.bin` 30 s after
+  `document open begin mode=uno kind=calc` in trial 9 of a further run: thread `cppu_threadpool`
+  was in `g_main_loop_run` ← `gtk_clipboard_wait_for_contents` ← `gtk_clipboard_wait_for_targets`
+  ← `TransferableDataHelper::InitFormats` ← `SfxShell::GetSlotState` ← `Menu::Activate` ←
+  `SystemWindow::SetMenuBar` ← `framework::Desktop::loadComponentFromURL`. **No host frame is on the
+  stack**. This matches the recorded `thirdchecked-uno` hang and the item-14 ownership map; the run
+  was stopped by the watcher after the capture (`/opt/d3/tmp/hang/stacks-run9.txt`, 47 threads).
 - **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): one run,
   **PASS**, office exit 0, **no dump**. The `SwFEShell::GetObjCntTypeOfSelection` fault did not recur.
 

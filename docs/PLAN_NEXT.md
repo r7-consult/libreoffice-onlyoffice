@@ -1432,7 +1432,9 @@
       snapshot with the shutdown stack before changing Writer teardown.
     Recheck 2026-12-08 on 25.8.7.3 with the current OXT: sixteen remote-UNO opens gave 13 PASS,
     2 hangs inside the open (no dump) and one handshake race; one Writer shutdown case passed with
-    no dump. Neither recorded crash reproduced; the item stays open for the next recurrence.
+    no dump. A later hang was captured with `gdb` before the timeout: the UNO worker sat in the
+    nested GTK clipboard loop under `loadComponentFromURL`, with no host frame. Neither recorded
+    crash reproduced; the item stays open for the next recurrence.
     [Stacks and failed runs](RESULTS.md#writer-smart-replacement-on-linux),
     [recheck](RESULTS.md#linux-runtime-bring-up-on-libreoffice-2427-2026-12-08).
 
