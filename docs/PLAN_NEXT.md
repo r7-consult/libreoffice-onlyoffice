@@ -1446,7 +1446,9 @@
      candidate, the 25.8.7.3 physical click, Undo and saved ODS reopen passed. On 25.2.3.2
      the command returned OK but the run timed out. Flushed before/after markers are now in
      `tests/test_upstream_datepicker.py` around the post-command assertions, save, Undo, close
-     and reopen; the next ordinary 25.2.3.2 run should show the last marker before the timeout.
+     and reopen. On the newly installed 24.2.7 runtime the whole ISO flow reached every marker
+     and passed (ODS reopen verified, exit 0); see [bring-up](RESULTS.md#linux-runtime-bring-up-on-libreoffice-2427-2026-12-08).
+     The 25.2.3.2 timeout is still open: its next ordinary run should show the last marker before it.
      Do not retry until green, widen the timeout, or change the host on this evidence.
      [Receipts](RESULTS.md#linux-oxt-loader-paths).
 

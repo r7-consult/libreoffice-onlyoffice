@@ -4781,3 +4781,29 @@ blocked call or prove Undo or persistence. No retry. Receipts under `/tmp/ph-dat
 before replacing the previous archive, and resolves a relative build directory before entering
 staging. `python3 tests/check_linux_packaging.py` covers both cases using scratch paths, including
 paths with spaces. These checks do not qualify a library's UNO ABI or change the tested OXT.
+
+### Linux runtime bring-up on LibreOffice 24.2.7 (2026-12-08)
+
+First measurable runtime on this machine: Ubuntu 24.04.3, LibreOffice **24.2.7.2** and its SDK from the
+distribution packages, GTK3, system `python3` with `uno`. Working tree at commit `05814bc` (after the
+recovered slice set and the Date Picker step markers). No LibreOffice source tree was present, so
+`tests/check_xml.py` kept its schema check skipped.
+
+| Step | Command | Result |
+|---|---|---|
+| UNO headers | `bash scripts/gen_uno_headers.sh` | `GEN-EXIT=0` |
+| Native build | `bash scripts/build.sh` | `BUILD-EXIT=0`; `build/bin/pluginhost.so` SHA-256 `0819fbd22198cd7d121a55caa18a3bb45478afc62f71bd38034eb1fa4110e9b3` |
+| Package | `bash scripts/pack.sh` | `dist/pluginhost-linux_x86_64.oxt` SHA-256 `9c078c3b4fd21baedf075d65f6c48a97d23d053f26d027c09e157da8215ddda9` |
+| Static gate | `bash scripts/run_stage_tests.sh` | PASS (expected skips) |
+| Live undocked smoke | `tests/linux_undocked_live.py`, Xvfb, `hello` fixture | **PASS**: `panel|created`, `webhost|plug-rejected|parent is not a GtkSocket`, `webhost|ready|mode=floating`, one `webhost|created`, handshake, `webhost|loaded` |
+
+**Date Picker ISO flow (plan item 104) on 24.2.7.** `tests/test_upstream_datepicker.py --iso-format`
+with the pinned `onlyoffice.github.io` `sdkjs-plugins/content` checkout (`82f3349`), a fresh profile and
+`dbus-run-session` + Xvfb reached every flushed marker: command `ok`, date checks, one Undo title,
+ODS store, Undo, post-case assertions, close, reopen, reopened-state read and close. It printed
+`ISO date ODS reopen verified: B3:D3 dates and E3 sentinel`, `PASS Date Picker iso-format` and exited 0.
+This is one run on 24.2.7; the 25.2.3.2 timeout that item 104 targets was not reproduced here.
+
+The GTK3 sidebar seam is unchanged (`plug-rejected`, floating window). ATK/GLib critical lines appear
+during the Date Picker run and do not change its exit status; a child process printed
+`A connection to the bus can't be made` after the PASS line.
