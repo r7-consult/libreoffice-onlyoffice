@@ -40,6 +40,9 @@ def _phase(message):
 
 
 def _open_deck_and_wait(office, frame, mark):
+    # `mark` must predate the document that owns the session: the panel can handshake while
+    # loadComponentFromURL is still running, before the deck request. A later mark would then
+    # miss the handshake and see only the fixture command.
     _phase(f"deck request mark={mark}")
     harness.show_sidebar_deck(office, frame, "PluginHostDeck")
     _phase("deck request returned; waiting for handshake")
@@ -79,6 +82,7 @@ def _format_key(doc, code):
 
 def _replies(office, address, seed):
     """Open the deck on a fresh Calc document and return the fixture's A1/A2/A3 replies."""
+    mark = harness.log_mark()
     doc = office.new_document("calc")
     try:
         sheet = harness.sheet(doc)
@@ -87,7 +91,6 @@ def _replies(office, address, seed):
         assert controller.select(sheet.getCellRangeByName(address)), f"could not select {address}"
         frame = controller.getFrame()
         frame.activate()
-        mark = harness.log_mark()
         _open_deck_and_wait(office, frame, mark)
         return {
             "A1": harness.wait_cell(doc, "A1", "sep="),
@@ -146,6 +149,7 @@ def _calc_empty(office):
 
 
 def _writer_pass(office):
+    mark = harness.log_mark()
     doc = office.new_document("writer")
     try:
         controller = doc.getCurrentController()
@@ -157,7 +161,6 @@ def _writer_pass(office):
         cursor.gotoEnd(True)
         if not controller.select(cursor):
             raise RuntimeError("Writer did not select the paragraph")
-        mark = harness.log_mark()
         _open_deck_and_wait(office, frame, mark)
 
         deadline = time.time() + 30
@@ -177,6 +180,7 @@ def _writer_pass(office):
 
 def _writer_partial_word_pass(office):
     """A word-level selection must read back verbatim: no phantom separator, no truncation."""
+    mark = harness.log_mark()
     doc = office.new_document("writer")
     try:
         controller = doc.getCurrentController()
@@ -189,7 +193,6 @@ def _writer_partial_word_pass(office):
         cursor.goRight(8, True)    # "selected"
         if not controller.select(cursor):
             raise RuntimeError("Writer did not select the partial word")
-        mark = harness.log_mark()
         _open_deck_and_wait(office, frame, mark)
         deadline = time.time() + 30
         report = ""
@@ -220,6 +223,7 @@ def _writer_para_mark_pass(office):
     "sel=<reply>" as a new paragraph at the selection; a correct "\n" reply leaves "Psel=\nQ", a
     dropped one "Psel=Q".
     """
+    mark = harness.log_mark()
     doc = office.new_document("writer")
     try:
         controller = doc.getCurrentController()
@@ -238,7 +242,6 @@ def _writer_para_mark_pass(office):
             raise RuntimeError(f"seed is not a bare paragraph mark: {mark_cursor.getString()!r}")
         if not controller.select(mark_cursor):
             raise RuntimeError("Writer did not select the paragraph mark")
-        mark = harness.log_mark()
         _open_deck_and_wait(office, frame, mark)
         deadline = time.time() + 30
         report = ""

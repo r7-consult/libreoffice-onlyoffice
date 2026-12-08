@@ -4807,6 +4807,14 @@ On the extracted 25.2.3.2 runtime (`bbb074479178df812d175f709636b368952c2ce3`, s
 in four consecutive runs (one initial plus three retries); the earlier 25.2.3.2 timeout did not
 reproduce. The item stays open because the original failure was not re-observed, not because a run failed.
 
+**Handshake race in `tests/test_get_selected_text.py` (fixed).** The test took its log mark *after*
+opening the document, but the panel can handshake during `loadComponentFromURL`, before the deck
+request. The handshake then fell before the mark and the test reported `No fresh handshake` while a
+post-mark fixture command was visible. The mark now precedes document creation at all four call
+sites. Eight fresh-profile runs on 25.8.7.3: **0 handshake races**, 6 PASS, 1 empty-reply failure
+(`A1`–`A3` all `""`, office exit 0) and 1 remote-UNO open hang. The empty-reply failure is a separate
+unexplained flake, not the handshake race.
+
 The GTK3 sidebar seam is unchanged (`plug-rejected`, floating window). ATK/GLib critical lines appear
 during the Date Picker run and do not change its exit status; a child process printed
 `A connection to the bus can't be made` after the PASS line.
