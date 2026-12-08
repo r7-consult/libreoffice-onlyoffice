@@ -271,6 +271,7 @@ def exercise_case(harness, office, doc, case, mark, *, desktop=False, snapshot_p
         range_before = selected.getDataArray() if oversized else None
         display, command = physical_insert(harness, keep, iso=iso)
         print(f"{case}: {display}, {command}", flush=True)
+        print(f"{case}: assert command result", flush=True)
 
         if oversized:
             assert "|command|error|" in command and "256" in command, command
@@ -280,11 +281,15 @@ def exercise_case(harness, office, doc, case, mark, *, desktop=False, snapshot_p
             assert not undo.isRedoPossible(), "Failed Date Picker command left a redo action"
         else:
             assert "|command|ok|" in command, command
+            print(f"{case}: check dates", flush=True)
             check_dates(cells, before, display, keep, blank_color, doc, iso=iso)
+            print(f"{case}: check undo titles", flush=True)
             assert len(undo.getAllUndoActionTitles()) == 1, undo.getAllUndoActionTitles()
             if snapshot_path is not None:
+                print(f"{case}: read state and store ODS", flush=True)
                 saved_state = ods_state(doc)
                 store_ods_copy(office, doc, snapshot_path)
+            print(f"{case}: undo", flush=True)
             if desktop:
                 calc_key("ctrl+z")
                 deadline = time.monotonic() + 8
@@ -294,6 +299,7 @@ def exercise_case(harness, office, doc, case, mark, *, desktop=False, snapshot_p
                     time.sleep(0.15)
             else:
                 undo.undo()
+    print(f"{case}: post-case assertions", flush=True)
     assert tuple(map(snapshot, cells)) == before, f"{case}: fixture changed after case"
     assert not undo.isUndoPossible(), f"{case}: unexpected Undo actions remain"
     return handshake, saved_state
@@ -418,6 +424,7 @@ def run_case(harness, office, case, *, snapshot_path=None):
         else:
             _, saved_state = exercise_case(harness, office, doc, case, mark, snapshot_path=snapshot_path)
     finally:
+        print(f"{case}: close", flush=True)
         doc.setModified(False)
         try:
             doc.close(True)
@@ -427,13 +434,16 @@ def run_case(harness, office, case, *, snapshot_path=None):
             doc.dispose()
 
     if snapshot_path is not None:
+        print(f"{case}: reopen {snapshot_path}", flush=True)
         reopened = open_calc_via_ipc(harness, office, snapshot_path)
         try:
             assert reopened != doc, "The original Calc model was reused"
             assert reopened.getURL() == snapshot_path.as_uri(), reopened.getURL()
+            print(f"{case}: read reopened state", flush=True)
             actual = ods_state(reopened)
             assert actual == saved_state, (saved_state, actual)
         finally:
+            print(f"{case}: close reopened", flush=True)
             reopened.setModified(False)
             reopened.close(True)
         print("ISO date ODS reopen verified: B3:D3 dates and E3 sentinel", flush=True)

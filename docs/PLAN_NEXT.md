@@ -1444,9 +1444,10 @@
 
 104. **Open — locate the first incomplete Date Picker ISO step on 25.2.3.2.** On the same
      candidate, the 25.8.7.3 physical click, Undo and saved ODS reopen passed. On 25.2.3.2
-     the command returned OK but the run timed out. Use flushed before/after markers around
-     the existing post-command assertions, save, Undo, close and reopen on the next ordinary
-     run. Do not retry until green, widen the timeout, or change the host on this evidence.
+     the command returned OK but the run timed out. Flushed before/after markers are now in
+     `tests/test_upstream_datepicker.py` around the post-command assertions, save, Undo, close
+     and reopen; the next ordinary 25.2.3.2 run should show the last marker before the timeout.
+     Do not retry until green, widen the timeout, or change the host on this evidence.
      [Receipts](RESULTS.md#linux-oxt-loader-paths).
 
 ## Consolidation after slice 43 (2026-12-05): challenge pass, four candidates, slice 44 = the Calc `num2word`/`fixer`/`symboltable` gap
