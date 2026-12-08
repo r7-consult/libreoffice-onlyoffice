@@ -2,6 +2,7 @@
 
 Stdlib only, no build step. Usage:
 
+  python scripts/inventory.py --plugins <sdkjs-plugins clone> --out docs
   python scripts/inventory.py --examples <office-js-api clone> --plugins <sdkjs-plugins clone> --out docs
 
 Writes:
@@ -13,6 +14,9 @@ Limits (deliberate, see PLAN_FULL_API.md section 10, entry F1-src):
     Signatures, properties and events are not extracted yet.
   - read|edit is written as UNCLASSIFIED. It needs a classification pass before the bridge allowlist exists.
   - PascalCase is the heuristic for ONLYOFFICE methods; a few non-ONLYOFFICE calls may slip in.
+  - Vendored third-party code (vendor/, node_modules/, bower_components/) is skipped. Those bundles call their own
+    APIs (jQuery.Callbacks, jQuery.Deferred, jQuery.Tween, select2's Utils.Decorate/Extend, Utils.GetData), which
+    are not ONLYOFFICE members. Counting them ranked library helpers as top API work.
 """
 import argparse
 import csv
@@ -22,10 +26,13 @@ import sys
 from collections import defaultdict
 
 MEMBER = re.compile(r"\.([A-Z][A-Za-z0-9_]*)\s*\(")
-EXEC = re.compile(r"executeMethod\(\s*[\"']([A-Za-z0-9_]+)[\"']")
+# `executeMethod (` with whitespace before the paren is a real call form already seen in the pinned
+# corpus (context_menu_example/scripts/context_menu.js), and the strict form missed those names
+# entirely, so they appeared in API_USAGE.csv but never in API_INVENTORY.csv. \s* covers that.
+EXEC = re.compile(r"\bexecuteMethod\s*\(\s*[\"']([A-Za-z0-9_]+)[\"']")
 AREA_BY_FOLDER = {"Cell": "cell", "Word": "word", "Slide": "slide", "Pdf": "pdf",
                   "Forms": "form", "Enumerations": "common", "Plugins": "plugin"}
-SKIP_DIRS = {".git", "node_modules", "archive"}
+SKIP_DIRS = {".git", "node_modules", "archive", "vendor", "bower_components"}
 TEXT_EXT = {".js", ".html", ".htm", ".ts", ".jsx"}
 MAX_BYTES = 2 * 1024 * 1024  # minified bundles are skipped
 
@@ -143,28 +150,46 @@ def write_usage(path, method_users, exec_users, plugin_count, api_names):
         return len(items)
 
 
+def inventory_api_names(path):
+    """(kind, member) -> in_api_examples from an existing API_INVENTORY.csv, or an empty map."""
+    if not os.path.isfile(path):
+        return {}
+    with open(path, newline="", encoding="utf-8") as fh:
+        return {(row["kind"], row["member"]): row["in_api_examples"] == "yes"
+                for row in csv.DictReader(fh) if row.get("member")}
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--examples", required=True, help="office-js-api clone (Examples/ is read)")
+    ap.add_argument("--examples", help="office-js-api clone (Examples/ is read); omit to keep the existing inventory")
     ap.add_argument("--plugins", required=True, help="sdkjs-plugins clone")
     ap.add_argument("--out", default="docs", help="output directory")
     args = ap.parse_args(argv)
 
-    rows, exec_rows, files_seen = build_inventory(args.examples)
-    if files_seen == 0:
-        print("inventory: no source files under", args.examples, file=sys.stderr)
-        return 1
     method_users, exec_users, plugin_count = build_usage(args.plugins)
     if plugin_count == 0:
         print("usage: no plugin directories (config.json) under", args.plugins, file=sys.stderr)
         return 1
 
     os.makedirs(args.out, exist_ok=True)
-    inv = write_inventory(os.path.join(args.out, "API_INVENTORY.csv"), rows, exec_rows)
-    api_names = {("method", n): in_api_examples(r) for n, r in rows.items()}
-    api_names.update({("executeMethod", n): in_api_examples(r) for n, r in exec_rows.items()})
+    inv_path = os.path.join(args.out, "API_INVENTORY.csv")
+    if args.examples:
+        rows, exec_rows, files_seen = build_inventory(args.examples)
+        if files_seen == 0:
+            print("inventory: no source files under", args.examples, file=sys.stderr)
+            return 1
+        inv = write_inventory(inv_path, rows, exec_rows)
+        api_names = {("method", n): in_api_examples(r) for n, r in rows.items()}
+        api_names.update({("executeMethod", n): in_api_examples(r) for n, r in exec_rows.items()})
+        print(f"inventory: {files_seen} example files, {inv} rows -> {inv_path}")
+    else:
+        # Usage-only refresh: keep API_INVENTORY.csv untouched and reuse its in_api_examples answers.
+        api_names = inventory_api_names(inv_path)
+        if not api_names:
+            print("inventory: --examples omitted and no usable " + inv_path, file=sys.stderr)
+            return 1
+        print(f"inventory: kept {inv_path} ({len(api_names)} names); in_api_examples reused")
     use = write_usage(os.path.join(args.out, "API_USAGE.csv"), method_users, exec_users, plugin_count, api_names)
-    print(f"inventory: {files_seen} example files, {inv} rows -> {args.out}/API_INVENTORY.csv")
     print(f"usage: {plugin_count} plugins, {use} rows -> {args.out}/API_USAGE.csv")
     return 0
 

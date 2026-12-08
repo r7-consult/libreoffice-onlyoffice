@@ -380,7 +380,7 @@ void WebHostWin::onProcessFailed(ICoreWebView2ProcessFailedEventArgs* args)
         // The whole browser is gone: the controller is unusable; re-created on next attach.
         logEvent("webhost", "renderer_failed");
         if (m_onFailure)
-            m_onFailure();
+            m_onFailure(FailureKind::Renderer);
         break;
     default:
         break; // utility/GPU process: WebView2 recovers by itself

@@ -78,6 +78,10 @@ bool loadPluginConfig(const std::string& installDir, PluginConfig& out, std::str
             const std::string url = v.getString("url");
             if (!url.empty())
                 out.variationUrls.push_back(url);
+            // The handshake data kind is defined on every variation; the prototype uses the first,
+            // matching variationUrls (its entry page). ONLYOFFICE: common/plugins.js:1298.
+            if (out.initDataType.empty())
+                out.initDataType = v.getString("initDataType");
         }
     }
     if (out.variationUrls.empty())

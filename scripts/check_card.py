@@ -26,14 +26,13 @@ REQUIRED = ["Members", "Edit only", "Read", "Tests", "Run", "Done when"]
 PROTECTED_PREFIXES = (
     "tests/", "templates/", "docs/recipes/", "scripts/", "src/", "docs/API_COVERAGE.csv",
     "docs/API_INVENTORY.csv", "docs/API_USAGE.csv", "docs/adr/", "cards/",
-    "extension/js/bridge", "extension/js/api_shim.js",
+    "extension/js/api_shim.js",
 )
 # What git must report as unchanged (exact files and folders: a pathspec is not a prefix). Not cards/: a card file is
 # new until it is committed.
 GIT_WATCHED = [
     "tests", "templates", "docs/recipes", "scripts", "src", "docs/API_COVERAGE.csv", "docs/API_INVENTORY.csv",
-    "docs/API_USAGE.csv", "docs/adr", "extension/js/bridge.js", "extension/js/bridge_boot.js",
-    "extension/js/bridge_allowlist.json", "extension/js/api_shim.js",
+    "docs/API_USAGE.csv", "docs/adr", "extension/js/api_shim.js",
 ]
 # A card may only edit Api class files. Everything else is out of scope even if it is not in the protected list.
 EDIT_PREFIX = "extension/js/api/"
@@ -45,7 +44,8 @@ DENIED = [
     "XConfigurationProvider", "eval(", "new Function", "XScript", "XMacro", "system(", "ShellExecute",
 ]
 # Spacing and escape-hatch variants of the names above. Static checks cannot be complete (string concatenation gets
-# past any of them); the host denylist in bridge.js and bridge_native.cxx is the real barrier.
+# past any of them); plugin JavaScript runs inside the QuickJS realm built by src/command_engine.cxx, which exposes
+# only __ph_call and Asc, so the real barrier is that realm's API surface, not a JS-side denylist.
 DENIED_PATTERNS = [
     r"\beval\s*\(", r"\bnew\s+Function\b", r"\bFunction\s*\(", r"__proto__", r"\bimport\s*\(", r"\brequire\s*\(",
     r"\.constructor\b", r"\[\s*[\"']constructor[\"']\s*\]", r"\bsystem\s*\(", r"\bReflect\b",

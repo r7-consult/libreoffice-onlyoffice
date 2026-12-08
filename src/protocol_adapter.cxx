@@ -8,6 +8,7 @@
 #include "log.hxx"
 #include "paths.hxx"
 #include "plugin_config.hxx"
+#include "selection_listener.hxx"
 
 #include <cstdlib>
 #include <map>
@@ -15,8 +16,23 @@
 #include <utility>
 #include <vector>
 
+#include <com/sun/star/sheet/XSpreadsheetDocument.hpp>
+
 namespace pluginhost
 {
+namespace
+{
+// Upstream plugins read window.Asc.plugin.info.editorType to choose the document-specific path
+// (the Chinese Formatter splits Calc text on tabs but Writer text only on newlines). ONLYOFFICE
+// uses "cell" for spreadsheets; everything else here is a text document.
+std::string editorTypeFor(const css::uno::Reference<css::frame::XModel>& model)
+{
+    if (model.is() && css::uno::Reference<css::sheet::XSpreadsheetDocument>(model, css::uno::UNO_QUERY).is())
+        return "cell";
+    return "word";
+}
+}
+
 ProtocolAdapter& ProtocolAdapter::instance()
 {
     static ProtocolAdapter s;
@@ -63,6 +79,29 @@ bool hasPermission(const std::string& pluginId, const std::string& permission)
             return true;
     return false;
 }
+
+// Only reviewed NON-MUTATING document methods may run under a read-only grant: pure reads (Get*,
+// CanUndo/CanRedo). Anything that can change the document - PasteText, ReplaceCurrentWord, Undo/Redo,
+// and every method not listed here (default-deny) - needs document.edit.
+//
+// SelectContentControl / MoveCursorToContentControl are deliberately NOT here: they move the live view
+// cursor, and in Writer that is not provably side-effect free. Moving the caret out of a table cell with
+// pending number recognition can apply the cell format/value, append an Undo action and set the modified
+// flag with no user input (LO 25.8.7.3: crsrsh EndAction -> trvltbl -> ndtbl). The measured content-control
+// fixture shows zero Undo only because it does not exercise that state, so navigation stays edit-gated.
+bool isReadOnlyMethod(const std::string& name)
+{
+#ifdef PH_TEST_HOOKS
+    if (name == "LogTest")
+        return true;
+#endif
+    // CanUndo/CanRedo only poll the stack (read); Undo/Redo mutate the document and are deliberately
+    // NOT here, so they require document.edit like any other editing method.
+    return name == "GetSelectedText" || name == "GetSelectedContent" || name == "GetCurrentWord"
+        || name == "GetImageDataFromSelection" || name == "GetVersion" || name == "GetSelectionType"
+        || name == "CanUndo" || name == "CanRedo" || name == "GetDocumentLang"
+        || name == "GetAllContentControls" || name == "GetCurrentContentControl";
+}
 }
 
 void ProtocolAdapter::onPageMessage(const std::string& sessionKey, const std::string& json)
@@ -84,43 +123,48 @@ void ProtocolAdapter::onPageMessage(const std::string& sessionKey, const std::st
     const JsonValue* idValue = msg.get("id");
     const long long id = (idValue && idValue->kind == JsonValue::Kind::Number) ? static_cast<long long>(idValue->number) : 0;
 
-    const char* needed = type == "executeMethod" ? "document.read"
-                         : type == "callCommand" ? "document.edit"
-                         : type == "contextMenu" ? "menu"
-                                                 : nullptr;
-    if (needed && !hasPermission(pluginId, needed))
+    const std::string methodName = msg.getString("name");
+    const char* missing = nullptr;
+    if (type == "executeMethod" && !hasPermission(pluginId, "document.read"))
+        missing = "document.read";
+    else if ((type == "callCommand" || type == "command" || (type == "executeMethod" && !isReadOnlyMethod(methodName)))
+             && !hasPermission(pluginId, "document.edit"))
+        missing = "document.edit";
+    else if (type == "contextMenu" && !hasPermission(pluginId, "menu"))
+        missing = "menu";
+    if (missing)
     {
-        logEvent("protocol", "denied", pluginId + "|" + type + "|needs " + needed);
-        if (type == "executeMethod" || type == "callCommand")
+        // Append the method name (executeMethod) so a denial is auditable per method, and the request
+        // arguments so the denial records exactly what the caller tried to do. A raw command/callCommand
+        // has no single method name; its line keeps the older shape and omits arguments.
+        std::string deniedWhat = type;
+        if (!methodName.empty())
+        {
+            deniedWhat += "|" + methodName;
+            const JsonValue* deniedArgs = msg.get("args");
+            if (deniedArgs)
+                deniedWhat += "|" + encodeJson(*deniedArgs);
+        }
+        logEvent("protocol", "denied", pluginId + "|" + deniedWhat + "|needs " + missing);
+        // Every request that expects a reply must get one, or the page's pending promise never settles and a
+        // deferred executeCommand("close", script) never closes the panel. A raw "command" (a Document Builder
+        // script) shares the command_result channel with callCommand.
+        if (type == "executeMethod" || type == "callCommand" || type == "command")
             sendResult(sessionKey, type == "executeMethod" ? "method_result" : "command_result", id, "null",
-                       std::string("PermissionDenied: plugin lacks ") + needed);
+                       std::string("PermissionDenied: plugin lacks ") + missing);
         return;
     }
 
     if (type == "ready")
         handleReady(sessionKey);
     else if (type == "executeMethod")
-        handleExecuteMethod(sessionKey, id, msg.getString("name"), [&]() {
+        handleExecuteMethod(sessionKey, id, methodName, [&]() {
             const JsonValue* args = msg.get("args");
             if (!args)
                 return std::string("[]");
-            // Re-serialise the args array: only scalars and arrays are used by the prototype.
-            std::string out = "[";
-            for (size_t i = 0; i < args->array.size(); ++i)
-            {
-                const JsonValue& a = args->array[i];
-                if (i)
-                    out += ",";
-                if (a.isString())
-                    out += "\"" + jsonEscape(a.str) + "\"";
-                else if (a.kind == JsonValue::Kind::Number)
-                    out += std::to_string(a.number);
-                else if (a.kind == JsonValue::Kind::Bool)
-                    out += a.boolean ? "true" : "false";
-                else
-                    out += "null";
-            }
-            return out + "]";
+            // The message has just been parsed; forward the args verbatim instead of a lossy
+            // re-serialisation that turned nested objects and arrays into null.
+            return encodeJson(*args);
         }());
     else if (type == "callCommand")
     {
@@ -128,6 +172,15 @@ void ProtocolAdapter::onPageMessage(const std::string& sessionKey, const std::st
         if (const JsonValue* value = msg.get("recalc"))
             recalc = value->kind != JsonValue::Kind::Bool || value->boolean;
         handleCallCommand(sessionKey, id, msg.getString("source"), msg.getString("scope"), recalc);
+    }
+    else if (type == "command")
+    {
+        // Asc.plugin.executeCommand("command", script, callback): run a RAW script (ONLYOFFICE "command" =
+        // execute and leave the window open). Same engine path as callCommand, statement mode, one Undo.
+        bool recalc = true;
+        if (const JsonValue* value = msg.get("recalc"))
+            recalc = value->kind != JsonValue::Kind::Bool || value->boolean;
+        handleCommandScript(sessionKey, id, msg.getString("script"), msg.getString("scope"), recalc);
     }
     else if (type == "contextMenu")
     {
@@ -140,6 +193,15 @@ void ProtocolAdapter::onPageMessage(const std::string& sessionKey, const std::st
     }
     else if (type == "resize")
         logEvent("protocol", "resize", sessionKey);
+    else if (type == "attachEditorEvent")
+    {
+        const std::string eventName = msg.getString("name");
+        logEvent("protocol", "attachEditorEvent", sessionKey + "|" + eventName);
+        if (isSelectionEvent(eventName))
+            installSelectionListener(sessionKey);
+        else
+            logEvent("protocol", "attachEditorEvent-unsupported", eventName);
+    }
     else if (type == "close")
     {
         // ONLYOFFICE executeCommand("close"): hide the plugin; the session stays (no reload on reopen).
@@ -164,20 +226,41 @@ void ProtocolAdapter::handleReady(const std::string& sessionKey)
     std::string guid = pluginId;
     std::string name;
     std::string version;
+    std::string initDataType;
     if (const PluginConfig* cfg = configOf(pluginId))
     {
         guid = cfg->guid;
         name = cfg->name;
         version = cfg->version;
+        initDataType = cfg->initDataType;
     }
     // testMode lets the test plugin run its scripted checks (set by PLUGINHOST_TEST_MODE=1).
     const char* testMode = std::getenv("PLUGINHOST_TEST_MODE");
     const bool isTest = testMode && std::string(testMode) == "1";
+    const std::string editorType = editorTypeFor(HostService::instance().modelFor(sessionKey));
     sendRaw(sessionKey, "{\"type\":\"initialize\",\"guid\":\"" + jsonEscape(guid) + "\",\"name\":\"" +
                           jsonEscape(name) + "\",\"version\":\"" + jsonEscape(version) +
-                          "\",\"testMode\":" + (isTest ? "true" : "false") + "}");
+                          "\",\"testMode\":" + (isTest ? "true" : "false") +
+                          ",\"editorType\":\"" + editorType + "\"}");
     sendRaw(sessionKey, "{\"type\":\"plugin_init\",\"data\":{}}");
-    sendRaw(sessionKey, "{\"type\":\"init\",\"data\":\"\"}"); // ONLYOFFICE init(text): empty text
+    // ONLYOFFICE init(text): the payload is the variation's initDataType (common/plugins.js:1298):
+    // "text" carries the current selection, "none"/"" carries an empty string. The selection reader
+    // (GetSelectedText, MLR-19) is the single owner; a plugin without document.read never sees text.
+    // Any failure falls back to "" so a handshake can never be lost to this payload.
+    std::string initData = "\"\"";
+    if (initDataType == "text" && hasPermission(pluginId, "document.read"))
+    {
+        try
+        {
+            initData = callDocumentMethod(sessionKey, "GetSelectedText", "[]");
+        }
+        catch (const std::exception& e)
+        {
+            logEvent("protocol", "init-data-failed", pluginId + "|" + e.what());
+            initData = "\"\"";
+        }
+    }
+    sendRaw(sessionKey, "{\"type\":\"init\",\"data\":" + initData + "}");
     logEvent("protocol", "handshake", sessionKey);
 }
 
@@ -207,6 +290,24 @@ void ProtocolAdapter::handleCallCommand(const std::string& sessionKey, long long
         return;
     }
     const CommandOutcome outcome = CommandEngine::instance().run(pluginId, sessionKey, source, scopeJson, recalc);
+    if (outcome.ok)
+        sendResult(sessionKey, "command_result", id, outcome.resultJson, std::string());
+    else
+        sendResult(sessionKey, "command_result", id, "null", outcome.error);
+}
+
+void ProtocolAdapter::handleCommandScript(const std::string& sessionKey, long long id, const std::string& script,
+                                          const std::string& scopeJson, bool recalc)
+{
+    std::string pluginId;
+    std::string documentToken;
+    if (!HostService::splitSessionKey(sessionKey, pluginId, documentToken))
+    {
+        sendResult(sessionKey, "command_result", id, "null", "Malformed session key");
+        return;
+    }
+    // statement=true: the payload is a raw script, not a function expression.
+    const CommandOutcome outcome = CommandEngine::instance().run(pluginId, sessionKey, script, scopeJson, recalc, true);
     if (outcome.ok)
         sendResult(sessionKey, "command_result", id, outcome.resultJson, std::string());
     else

@@ -13,6 +13,13 @@
 // Recovery is bounded per shown URL by an explicit budget of loads: one additional load tolerates a
 // transient renderer or load failure, and a repeating fault fails the session. The budget is reset
 // only when a different URL is shown, so no load/crash cycle can churn a renderer forever.
+//
+// An attempt cannot finish before it started. WebKitGTK delivers a custom-scheme main-frame failure
+// as `load-failed` during the STARTED phase, and the recovery load is requested from inside that
+// handler. The failed attempt's own LOAD_FINISHED therefore arrives after the next attempt has
+// already been numbered (measured live, stage 10b run 25.2.3.2.58GS: STARTED attempt=1, load-failed
+// attempt=1, then FINISHED while the counter was already 2). `loaded()` must ignore a finish whose
+// attempt never started, or a 404 is reported as a successful page load.
 
 #include <string>
 
@@ -44,6 +51,7 @@ public:
         m_currentUrl = url;
         m_navigating = true;
         m_ready = false;
+        m_started = false;
         return true;
     }
 
@@ -65,6 +73,7 @@ public:
     {
         m_navigating = false;
         m_ready = false;
+        m_started = false;
         ++m_navigation;
         m_attempt = 0;
         m_loadsLeft = kLoadsPerUrl;
@@ -78,6 +87,7 @@ public:
     {
         if (!current(url, attempt))
             return Action::Stale;
+        m_started = true;
         m_ready = false;
         return Action::Ignored;
     }
@@ -86,6 +96,11 @@ public:
     {
         if (!current(url, attempt))
             return Action::Stale;
+        // The finish of an attempt that never started belongs to the previous (failed) attempt: the
+        // recovery load was requested before this event arrived. Reporting it as loaded would make a
+        // failed page look healthy.
+        if (!m_started)
+            return Action::Ignored;
         m_navigating = false;
         m_ready = true;
         return Action::Finished;
@@ -145,6 +160,8 @@ private:
         attempt = m_attempt;
         url = m_currentUrl;
         m_navigating = true;
+        // The recovery load has been requested but has not started yet.
+        m_started = false;
         return Action::Load;
     }
 
@@ -154,5 +171,6 @@ private:
     int m_loadsLeft = kLoadsPerUrl;
     bool m_navigating = false;
     bool m_ready = false;
+    bool m_started = false;
 };
 }

@@ -333,4 +333,74 @@ std::string jsonEscape(const std::string& s)
     }
     return out;
 }
+
+// Depth-bounded so a hostile message cannot exhaust the stack while it is echoed back.
+namespace
+{
+constexpr int kMaxEncodeDepth = 64;
+
+void encodeInto(const JsonValue& value, std::string& out, int depth)
+{
+    if (depth > kMaxEncodeDepth)
+    {
+        out += "null";
+        return;
+    }
+    switch (value.kind)
+    {
+    case JsonValue::Kind::Null:
+        out += "null";
+        break;
+    case JsonValue::Kind::Bool:
+        out += value.boolean ? "true" : "false";
+        break;
+    case JsonValue::Kind::Number:
+        out += formatJsonNumber(value.number);
+        break;
+    case JsonValue::Kind::String:
+        out += '"';
+        out += jsonEscape(value.str);
+        out += '"';
+        break;
+    case JsonValue::Kind::Array:
+    {
+        out += '[';
+        bool first = true;
+        for (const JsonValue& item : value.array)
+        {
+            if (!first)
+                out += ',';
+            first = false;
+            encodeInto(item, out, depth + 1);
+        }
+        out += ']';
+        break;
+    }
+    case JsonValue::Kind::Object:
+    {
+        out += '{';
+        bool first = true;
+        for (const auto& member : value.object)
+        {
+            if (!first)
+                out += ',';
+            first = false;
+            out += '"';
+            out += jsonEscape(member.first);
+            out += "\":";
+            encodeInto(member.second, out, depth + 1);
+        }
+        out += '}';
+        break;
+    }
+    }
+}
+}
+
+std::string encodeJson(const JsonValue& value)
+{
+    std::string out;
+    encodeInto(value, out, 0);
+    return out;
+}
 }

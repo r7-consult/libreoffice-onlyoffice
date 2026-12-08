@@ -52,6 +52,7 @@ set(PH_SOURCES
   plugin_panel.cxx
   mainthread.cxx
   test_runner.cxx
+  selection_listener.cxx
 )
 if(WIN32)
   list(APPEND PH_SOURCES webhost_win.cxx)
@@ -91,17 +92,20 @@ else()
   # published SDK compile contract.
   target_compile_definitions(pluginhost PRIVATE UNX GCC LINUX CPPU_ENV=gcc3)
   find_package(PkgConfig REQUIRED)
-  pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET webkit2gtk-4.1)
+  pkg_check_modules(WEBKIT REQUIRED IMPORTED_TARGET "webkit2gtk-4.1>=2.40")
   target_link_libraries(pluginhost PRIVATE PkgConfig::WEBKIT dl)
 endif()
 
-target_link_directories(pluginhost PRIVATE "${LO_SDK}/lib" "${PH_WEBVIEW2_DIR}/x64")
+target_link_directories(pluginhost PRIVATE "${LO_SDK}/lib")
 target_link_libraries(pluginhost PRIVATE qjs)
 if(WIN32)
+  target_link_directories(pluginhost PRIVATE "${PH_WEBVIEW2_DIR}/x64")
   # Windows import libraries in sdk/lib carry an "i" prefix.
   target_link_libraries(pluginhost PRIVATE isal icppu icppuhelper isalhelper
                         WebView2LoaderStatic user32 ole32 shlwapi version advapi32)
 else()
+  # The OXT packages the build-tree library. UNO is supplied by the running Office.
+  set_target_properties(pluginhost PROPERTIES SKIP_BUILD_RPATH TRUE)
   target_link_libraries(pluginhost PRIVATE uno_sal uno_cppu uno_cppuhelpergcc3 uno_salhelpergcc3)
 endif()
 

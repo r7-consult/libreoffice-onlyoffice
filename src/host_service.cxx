@@ -1,5 +1,6 @@
 #include "host_service.hxx"
 
+#include "command_engine.hxx"
 #include "log.hxx"
 #include "mainthread.hxx"
 #include "paths.hxx"
@@ -70,8 +71,8 @@ WebHost* HostService::createSession(const std::string& sessionKey, Session& s, v
         postToMainThread([sessionKey, json]() { ProtocolAdapter::instance().onPageMessage(sessionKey, json); });
     });
     // A load failure that recovery could not fix arrives here on the main thread.
-    s.web->setFailureHandler([sessionKey]() {
-        postToMainThread([sessionKey]() { HostService::instance().markFailed(sessionKey); });
+    s.web->setFailureHandler([sessionKey](FailureKind kind) {
+        postToMainThread([sessionKey, kind]() { HostService::instance().markFailed(sessionKey, kind); });
     });
     s.web->addDocumentScript(ProtocolAdapter::runtimeScriptPath());
     s.web->mapFolder(s.pluginId + ".plugin.invalid", s.installDir);
@@ -84,8 +85,10 @@ WebHost* HostService::createSession(const std::string& sessionKey, Session& s, v
 
 WebHost* HostService::acquire(const std::string& sessionKey, const std::string& pluginId, void* parentHandle,
                               const std::string& pageUrl, const std::string& dataDir, const std::string& installDir,
-                              const css::uno::Reference<css::frame::XModel>& model, int width, int height)
+                              const css::uno::Reference<css::frame::XModel>& model, int width, int height,
+                              std::uint64_t& attachmentId)
 {
+    attachmentId = ++m_lastAttachmentId;
     auto it = m_sessions.find(sessionKey);
     if (it == m_sessions.end())
     {
@@ -95,11 +98,13 @@ WebHost* HostService::acquire(const std::string& sessionKey, const std::string& 
         s.installDir = installDir;
         s.pluginId = pluginId;
         s.model = model;
+        s.attachmentId = attachmentId;
         it = m_sessions.emplace(sessionKey, std::move(s)).first;
         return createSession(sessionKey, it->second, parentHandle, width, height);
     }
 
     Session& s = it->second;
+    s.attachmentId = attachmentId;
     s.model = model;
     switch (s.budget.attach(s.web != nullptr))
     {
@@ -111,6 +116,9 @@ WebHost* HostService::acquire(const std::string& sessionKey, const std::string& 
             // Repeated create/load cycles did not bring the page up. Drop the session; the next
             // attach starts from scratch instead of churning another browser immediately.
             logEvent("webhost", "session-closed", sessionKey);
+            // The session owns its QuickJS realm; no command can be running because this
+            // acquire happens on the LibreOffice main thread between commands.
+            CommandEngine::instance().dispose(sessionKey);
             m_sessions.erase(it);
             return nullptr;
     }
@@ -123,13 +131,28 @@ WebHost* HostService::acquire(const std::string& sessionKey, const std::string& 
     return s.web.get();
 }
 
-void HostService::release(const std::string& sessionKey)
+void HostService::release(const std::string& sessionKey, std::uint64_t attachmentId)
+{
+#if defined(__linux__)
+    // UNO disposal can arrive on a remote worker. Defer Linux GTK operations to the UI thread.
+    if (!onMainThread())
+    {
+        postToMainThread([sessionKey, attachmentId]() {
+            HostService::instance().parkAttachment(sessionKey, attachmentId);
+        });
+        return;
+    }
+#endif
+    parkAttachment(sessionKey, attachmentId);
+}
+
+void HostService::parkAttachment(const std::string& sessionKey, std::uint64_t attachmentId)
 {
     auto it = m_sessions.find(sessionKey);
-    if (it == m_sessions.end() || !it->second.web)
+    if (it == m_sessions.end() || it->second.attachmentId != attachmentId || !it->second.web)
         return;
     it->second.web->setVisible(false);
-    it->second.web->reparent(nullptr); // park before the panel window is destroyed
+    it->second.web->reparent(nullptr);
     logEvent("webhost", "hidden", sessionKey);
 }
 
@@ -145,13 +168,16 @@ css::uno::Reference<css::frame::XModel> HostService::modelFor(const std::string&
     return it == m_sessions.end() ? css::uno::Reference<css::frame::XModel>() : it->second.model;
 }
 
-void HostService::markFailed(const std::string& sessionKey)
+void HostService::markFailed(const std::string& sessionKey, FailureKind kind)
 {
     auto it = m_sessions.find(sessionKey);
     if (it == m_sessions.end())
         return;
     it->second.budget.failed();
-    logEvent("webhost", "renderer_failed", sessionKey + "|failures=" + std::to_string(it->second.budget.failures()));
+    // A missing resource and a crashed renderer are different faults. Reporting a 404 as
+    // "renderer_failed" blamed the renderer for a bad path and hid the real cause in the log.
+    const char* reason = kind == FailureKind::Resource ? "resource-failed" : "renderer_failed";
+    logEvent("webhost", reason, sessionKey + "|failures=" + std::to_string(it->second.budget.failures()));
 }
 
 std::vector<std::string> HostService::pluginIds() const

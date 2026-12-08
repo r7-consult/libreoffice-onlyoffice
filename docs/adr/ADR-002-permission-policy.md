@@ -7,12 +7,12 @@
 
 ## Context
 
-1. The host gates three message types in `ProtocolAdapter::onPageMessage` (`src/protocol_adapter.cxx`):
+1. Before this decision, the prototype gated three message types in `ProtocolAdapter::onPageMessage` (`src/protocol_adapter.cxx`):
    `executeMethod` needs `document.read`, `callCommand` needs `document.edit`, `contextMenu` needs `menu`.
    The permission list comes only from the host-specific key `hostPermissions` in `config.json`. A missing or
    empty list means every gated request is refused with `PermissionDenied`.
-2. ONLYOFFICE `config.json` has no capability declaration. None of the 38 plugins counted in
-   `docs/API_USAGE.csv` declares `hostPermissions`, so today every one of them is refused at its first
+2. ONLYOFFICE `config.json` has no capability declaration. None of the 56 plugins that call SDK members in
+   `docs/API_USAGE.csv` (regenerated 2026-12-04) declares `hostPermissions`, so today every one of them is refused at its first
    document call. Phase 4 of `PLAN_NEXT.md` and gate M4 of `PLAN_FULL_API.md` (three plugins run unmodified)
    cannot be met under the current rule.
 3. The ONLYOFFICE keys that do exist describe *availability*, not *capability*:
@@ -47,8 +47,8 @@
 
 Consequence the user accepted: a plugin without a declaration can edit the document on its first use with no prompt.
 
-Where the text below says "Option B" and "ask once", it applies to plugins that declare `hostPermissions` and
-to administrators who switch the default back to B.
+Option B below is the historical prompt proposal, not the current runtime. There is no prompt or
+grant store in this version. A declared list narrows the default permissions; an empty list grants none.
 
 **Option B, with C used only to narrow and explain the request.** In detail:
 
@@ -117,16 +117,31 @@ to administrators who switch the default back to B.
 
 ### Security
 
-- No plugin reaches the document without an explicit human or administrator decision. Today's fail-closed
-  behaviour is kept for every unattended path.
+- Under accepted option A, an installed plugin without a declaration can read and edit without a prompt.
+  Do not treat installing untrusted plugins as safe. The unattended denial described under B is not enforced.
 - The grant is coarse: `document.edit` is all-or-nothing within the allowlist. A plugin the user allowed can
   still damage or read the whole document. This is the accepted residual risk; finer permissions
   (for example per area) are not worth their prompt cost now.
-- "Allow read only" is real only if `executeMethod` names are classified by read/edit. Today every
-  `executeMethod` needs only `document.read`, but names such as `PasteText`, `PasteHtml`, `InputText`,
-  `AddContentControl`, `InsertAndReplaceContentControls`, `RemoveContentControls`, `SearchAndReplace` edit the
-  document. **Required change:** the gate must use the `read|edit` column of `API_INVENTORY.csv` per
-  `executeMethod` name, not the message type. Until that column exists, "Allow read only" must not be shown.
+- The native protocol gate requires `document.read` for every `executeMethod`. Only reviewed **pure readers** may
+  run under `document.read` alone; see `isReadOnlyMethod` in `src/protocol_adapter.cxx` for the authoritative list
+  (`GetSelectedText`, `GetSelectedContent`, `GetCurrentWord`, `GetImageDataFromSelection`, `GetVersion`,
+  `GetSelectionType`, `GetDocumentLang`, `GetAllContentControls`, `GetCurrentContentControl`, `CanUndo`/`CanRedo`).
+  Every other method - `PasteText`, `ReplaceCurrentWord`, `Undo`/`Redo`, and any unreviewed name - also requires
+  `document.edit` before dispatch; a new method defaults to this stricter rule until reviewed. The host does not
+  consume unverified inventory rows as grants; granting both permissions does not implement an unsupported method.
+
+  `SelectContentControl` / `MoveCursorToContentControl` are **not** readers: they move the live view cursor, which
+  in Writer is not provably side-effect free. Moving the caret out of a table cell with pending number recognition
+  can apply the cell format/value, append an Undo action and set the modified flag with no user input (LO 25.8.7.3),
+  so both are edit-gated like any content method. The slice-55 fixture measures zero Undo only because it does not
+  exercise that state - zero Undo describes that fixture, not every Writer state. This is a deliberate deviation
+  from ONLYOFFICE, where a plugin may move the live selection under a read grant; matching that would let a
+  `document.read` plugin re-target the user's next edit, so the host keeps navigation behind `document.edit`.
+  The remaining pure readers build their reply from read-only UNO calls: Writer reads the view cursor's string,
+  and Calc reads the controller's transferable via `getTransferable()` (it does **not** dispatch `CopyToClip` /
+  `InputEnterHandler`, so no selection round-trip runs). Across the exercised fixtures they left content, Undo and
+  the modified flag unchanged, but that is a measured result, not a proof for every document state - so a reader
+  that turns out to mutate on some state is reclassified to `document.edit` rather than trusted on the reader list.
 - Context-menu items can imitate host commands. The `menu` permission stays separate, and the host prefixes
   or groups plugin items so they are recognisable (Sonnet, WP8).
 - Network access of the plugin page is not covered by this ADR (open question 3).
@@ -135,7 +150,7 @@ to administrators who switch the default back to B.
 
 ### Compatibility with real plugins
 
-- All 38 plugins in `API_USAGE.csv` can run unmodified after one Allow. With Deny or Allow read only, edit
+- All 56 plugins that call SDK members in `API_USAGE.csv` can run unmodified after one Allow. With Deny or Allow read only, edit
   calls fail with `PermissionDenied`, as today; plugins that do not handle errors will look broken. That is
   the user's choice and is logged.
 - Plugins that write `hostPermissions` (host-aware plugins, our fixtures) ask for less and get a smaller

@@ -13,6 +13,9 @@ struct PluginConfig
     std::string version;
     std::string installDir;  // folder that contains config.json
     std::vector<std::string> variationUrls; // relative to installDir
+    // variations[0].initDataType: "text" -> the handshake must deliver the selected text,
+    // "html" -> selected HTML, "none"/"" -> empty (ONLYOFFICE, common/plugins.js:1298).
+    std::string initDataType;
     bool isVisual = true;
     bool isSystem = false;
     // Host extension (not in ONLYOFFICE configs): "hostPermissions": ["document.read", "document.edit", "menu"].

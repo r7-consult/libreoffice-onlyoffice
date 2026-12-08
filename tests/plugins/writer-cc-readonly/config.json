@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000056}",
+  "name": "Writer content controls read-only (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Under document.read only: pure readers (GetAllContentControls, GetCurrentContentControl) must succeed; live-caret navigation (MoveCursorToContentControl, SelectContentControl) and PasteText must be refused with PermissionDenied"
+    }
+  ]
+}

@@ -1,32 +1,49 @@
-# Test matrix: Linux and macOS (for a person to run)
+# Linux live test matrix
 
-Status: DRAFT. Linux is the only current implementation and validation target. The Linux WebKitGTK/X11 backend, native shared-library build, packaging, and isolated install/uninstall are measured, while live LibreOffice matrix criteria remain NOT VERIFIED. macOS is deferred.
+Target: Linux x86_64, prebuilt LibreOffice, GTK3 VCL on X11 (Xvfb in the gates). Open **Plugin Host** from the sidebar; the plugin runs in a separate WebKitGTK window. Sidebar docking is not a prerequisite for these tests.
 
-## Linux first
-1. Install LibreOffice and its SDK on Ubuntu LTS, with X11 and gtk3 available.
-2. Build `pluginhost.so` with `src/CMakeLists.txt`; QuickJS/UNO preparation, the full native build, WebKitGTK/X11 syntax, and POSIX path/plugin smoke are measured locally.
-3. The current browser backend is WebKitGTK 4.1. Validate its main-loop and parent-widget integration before treating GTK3 as supported; the current GtkPlug/XID path is not valid for the default GTK3 VCL widget.
-4. Run only the supported X11/XWayland rows after the embedding seam is proven. GTK4 and native Wayland are deferred.
-5. Keep macOS preparation deferred until Linux rows 1–4 have measured results.
+## Measured on the same hooks-off candidate
 
-## Matrix
+Private OXT SHA-256: `203a2c2fbfe7295377114fc990c548b831c8c0c688e351bfa91000a2403fcd44`. [Results and run receipts](RESULTS.md#linux-oxt-loader-paths) identify the artifact, runtime and profiles.
 
-| # | OS | Session / backend | LibreOffice | Criterion | Result (PASS / FAIL / NOT VERIFIED) | Notes and log file |
-|---|---|---|---|---|---|---|
-| 1 | Ubuntu LTS | X11, `SAL_USE_VCLPLUGIN=gtk3` | branch A | 1 | | |
-| 2 | Ubuntu LTS | XWayland (`GDK_BACKEND=x11`), gtk3 | branch A | 1 | | |
-| 3 | Ubuntu LTS | X11, gtk3, supported parent-widget seam | branch A | 8 | | record `GLib-GObject-WARNING` and `Gtk-ERROR` lines |
-| 4 | Ubuntu LTS | XWayland (`GDK_BACKEND=x11`), gtk3, supported parent-widget seam | branch B | 8 | | record embedding mode and GTK errors |
-| 5 | macOS x64 | WKWebView | branch A | 1 | | |
-| 6 | macOS arm64 | WKWebView | branch A | 1 | | |
+| Gate | 25.2.3.2 | 25.8.7.3 | Required observation |
+|---|---|---|---|
+| Pinned upstream Serbian Text Converter, physical Calc **Convert to Latin** click | PASS | PASS | B2 changes from `Жена` to `Žena`; C2 stays the formula `="Жена"`. D2:E2 remain unchanged. One Undo restores the original cells; one Redo replays the conversion. |
+| Same plugin, physical Writer **Convert to Latin** clicks | PASS | PASS | Both leading- and trailing-paragraph-mark selections convert `Жена` to `Žena` between `KEEP` and `AFTER`. Each conversion round-trips with one Undo/Redo. Accessibility warnings remain (see results). |
+| Pinned upstream Date Picker, physical **Insert date** in ISO format | TIMEOUT after command OK; persistence unverified | PASS | B3:D3 contain numeric ISO dates; one Undo restores originals. Reopened ODS preserves dates, formatting, notes and E3 formula. |
+| Bundled `GetSelectedText` fixture, seven documents opened by same-profile Office IPC | PASS | PASS | All four Calc and three Writer content assertions pass in one profile, then Office exits cleanly. One isolated case or seven handshakes is not equivalent. |
+| Forced worker delivery and cancellation (separate lifecycle probe) | PASS | PASS | Disposing the first panel cancels its pending delivery; only the survivor creates a browser and handshakes. This does not measure SolarMutex ownership. |
 
-## Steps for each row
-1. Install the extension into an isolated profile with `bash scripts/install-linux.sh --profile <path>/profile-A --oxt dist/pluginhost-linux_x86_64.oxt`; this performs the >=7.6 preflight and does not use `--shared`.
-2. Run the Linux-compatible stage helpers with `PLUGINHOST_LOG` set and `PLUGINHOST_TEST_MODE=1`, using the selected runtime's Python/UNO environment. The current `tests/test_stage*.py` files are Windows-oriented and remain skipped until ported.
-3. Copy the log to `logs/` and fill the row.
+**Promotion remains on hold.** The passing actions do not resolve the remote-UNO reopen crash or the separate Writer shutdown crash ([item 102 evidence](RESULTS.md#writer-smart-replacement-on-linux)). They do not qualify other plugin actions or backends.
 
-## Manual checks on Windows (not automated)
-- Context menu (criterion 7): right-click in Writer; "Hello from plugin" appears; `ctxmenu|requested` -> `ctxmenu|returned` <= 300 ms over 20 runs (median).
-- Clicking the context menu item: not implemented in this draft (see `src/context_menu.hxx`).
-- Docking: drag the sidebar between left and right; the panel must not restart the plugin.
-- High DPI, IME, screen reader: measure and record in `RESULTS.md` under "additional measurements".
+## Repeat a GTK3/X11 row
+
+From the repository root, define the [existing `run_action` helper and GTK3/X11 environment](RESULTS.md#earlier-baseline-three-unmodified-writer-actions-linux-2026-12-01) without running its Stage 15 example. Set `LO_PROGRAM` to the chosen prebuilt's program directory and `PH_OXT` to the candidate's absolute path, **not** the default `dist/` package. The helper uses that Office's libraries, Python and unopkg, a fresh profile and a private Xvfb/D-Bus session per run. Use free UNO ports.
+
+```bash
+export LO_PROGRAM PH_OXT
+sha256sum "${PH_OXT:?set the candidate OXT path}"
+unset PLUGINHOST_TEST_MODE PLUGINHOST_API_DIR AT_SPI_BUS_ADDRESS
+
+# Unmodified plugin: ONLYOFFICE/onlyoffice.github.io at 82f3349aaa9d6baa7201a4bf309d0763afd23cb8
+export PLUGINHOST_PLUGINS_DIR="${MARKETPLACE_CHECKOUT:?set the pinned checkout path}/sdkjs-plugins/content"
+PLUGINHOST_PLUGIN=serbian-text-converter PLUGINHOST_PORT=39491 XDG_RUNTIME_DIR=$(mktemp -d) \
+  run_action tests/test_upstream_serbian_converter.py
+PLUGINHOST_PLUGIN=serbian-text-converter PLUGINHOST_PORT=39494 XDG_RUNTIME_DIR=$(mktemp -d) \
+  run_action tests/test_upstream_serbian_converter.py --writer
+PLUGINHOST_PLUGIN=datepicker PLUGINHOST_PORT=39501 XDG_RUNTIME_DIR=$(mktemp -d) \
+  run_action tests/test_upstream_datepicker.py --iso-format
+
+export PLUGINHOST_PLUGINS_DIR="$PWD/tests/plugins"
+PLUGINHOST_PLUGIN=get-selected-text PLUGINHOST_PORT=39492 XDG_RUNTIME_DIR=$(mktemp -d) \
+  run_action tests/test_get_selected_text.py
+PLUGINHOST_PLUGIN=hello PLUGINHOST_PORT=39493 XDG_RUNTIME_DIR=$(mktemp -d) \
+  run_action tests/test_panel_worker_delivery.py
+```
+
+For the IPC row, omit `--case` (single-case diagnostic) and `--open=uno` (remote-open reproducer). Record the OXT hash, Office version, content/Undo observations, exit status, profile dumps and the helper's `live.capture` and `host.log` in [RESULTS](RESULTS.md). Preserve failed attempts separately.
+
+## Outside these passes
+
+- **Sidebar docking: FAIL on the probed seam.** On 25.2.3.2 neither GTK3/X11 nor GTK3/XWayland exposed the required child XID. This [embedding probe](SPIKE_EMBEDDING.md) is not an XWayland action pass.
+- **Not qualified here:** undocked XWayland plugin actions, GTK4, native Wayland and Qt/KDE. Windows and macOS are outside the [active Linux plan](PLAN_NEXT.md).

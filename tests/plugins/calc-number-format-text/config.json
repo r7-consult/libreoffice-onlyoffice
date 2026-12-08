@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000068}",
+  "name": "Calc SetNumberFormat(\"@\") text (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiRange.SetNumberFormat(\"@\") really applies Calc's text format through the fixer close-script shape"
+    }
+  ]
+}

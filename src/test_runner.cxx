@@ -1,6 +1,6 @@
 #include "test_runner.hxx"
 
-#include "bridge_native.hxx" // utf8ToOUString
+#include "utf8.hxx" // utf8ToOUString
 #include "command_engine.hxx"
 #include "host_service.hxx"
 #include "mainthread.hxx"

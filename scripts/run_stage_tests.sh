@@ -10,8 +10,8 @@
 # point LO_PROGRAM at a LibreOffice >=7.6 program directory (for the local verification tree:
 # /tmp/lo25fullroot/opt/libreoffice25.2/program) and run them with that tree's python.
 #
-# Settings: LO_SRC (optional) = a LibreOffice source tree; tests/test_allowlist.js and tests/check_xml.py use it.
-#           Without it they report SKIPPED.
+# Settings: LO_SRC (optional) = a LibreOffice source tree; tests/check_xml.py uses it.
+#           Without it its schema check reports SKIPPED.
 # Exit code: 0 when nothing failed, 1 otherwise. SKIPPED is not a failure.
 set -euo pipefail
 
@@ -103,6 +103,17 @@ else
     FAILED=1
 fi
 
+# executeMethod forwards already-parsed arguments as JSON; the round trip must not drop
+# nested objects or arrays (it did, and GetSelectedContent lost its {type} request).
+echo "+ c++ JSON round-trip check (executeMethod arguments)"
+if OUT="$(c++ -std=c++17 -Isrc tests/json_roundtrip_check.cxx src/json_mini.cxx -o build/json_roundtrip_check && ./build/json_roundtrip_check 2>&1)"; then
+    SUMMARY+=("PASS     tests/json_roundtrip_check.cxx")
+else
+    printf '%s\n' "${OUT}"
+    SUMMARY+=("FAIL     tests/json_roundtrip_check.cxx")
+    FAILED=1
+fi
+
 # --- 4. Repository static checks ----------------------------------------------
 # These checks exercise Linux source/packaging contracts without requiring a live office.
 echo
@@ -118,11 +129,18 @@ fi
 CHECKS=(
     tests/check_host_service_lifecycle.py
     tests/check_context_menu_isolation.py
+    tests/check_datepicker_exit.py
     tests/check_linux_harness.py
     tests/check_linux_packaging.py
     tests/check_linux_runtime_hardening.py
     tests/check_prebuilt_scripts.py
+    tests/check_coverage.py
 )
+if [[ $(uname -s) == Linux ]] && command -v pkg-config >/dev/null && pkg-config --exists glib-2.0; then
+    CHECKS+=(tests/test_linux_ui_source.py)
+else
+    SUMMARY+=("SKIPPED  Linux UI source regression (requires Linux and GLib development files)")
+fi
 for t in "${CHECKS[@]}"; do
     echo
     echo "+ python3 -I ${t}"
@@ -135,6 +153,26 @@ for t in "${CHECKS[@]}"; do
         SUMMARY+=("PASS     ${t}")
     fi
 done
+
+# A check that no runner calls is a forgotten check. check_xml.py is run separately below (its schema part
+# depends on LO_SRC), so it is the one allowed exception. Guards against a new tests/check_*.py being added
+# but never wired in (the "unwired gate = forgotten gate" defect this suite kept re-growing).
+echo
+echo "+ every tests/check_*.py is wired into this runner"
+UNWIRED=()
+for f in tests/check_*.py; do
+    [ "${f}" = "tests/check_xml.py" ] && continue
+    wired=0
+    for c in "${CHECKS[@]}"; do [ "${c}" = "${f}" ] && wired=1; done
+    [ "${wired}" -eq 1 ] || UNWIRED+=("${f}")
+done
+if [ "${#UNWIRED[@]}" -eq 0 ]; then
+    SUMMARY+=("PASS     every tests/check_*.py is wired into run_stage_tests.sh")
+else
+    echo "unwired: ${UNWIRED[*]}"
+    SUMMARY+=("FAIL     unwired static checks: ${UNWIRED[*]}")
+    FAILED=1
+fi
 
 # --- 5. XML check -------------------------------------------------------------
 echo
@@ -157,7 +195,6 @@ for line in "${SUMMARY[@]}"; do
     echo "${line}"
 done
 echo "SKIPPED  tests/test_stage*.py here; run them live with LO_PROGRAM set (see docs/LINUX_BUILD.md)."
-echo "         All live stages measured PASS on 25.2.3.2 on 2026-12-01."
 if [ "${FAILED}" -ne 0 ]; then
     echo "RESULT: FAIL"
     exit 1

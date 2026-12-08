@@ -71,7 +71,7 @@ fi
 
 # The compiled Linux web host (src/webhost_linux.cxx) uses these two pkg-config modules.
 pkg-config --exists gtk+-3.0 || die "pkg-config module gtk+-3.0 not found. apt-get install libgtk-3-dev"
-pkg-config --exists webkit2gtk-4.1 || die "pkg-config module webkit2gtk-4.1 not found. apt-get install libwebkit2gtk-4.1-dev"
+pkg-config --exists 'webkit2gtk-4.1 >= 2.40' || die "pkg-config requires webkit2gtk-4.1 >= 2.40. Install or upgrade libwebkit2gtk-4.1-dev."
 echo "gtk+-3.0 $(pkg-config --modversion gtk+-3.0), webkit2gtk-4.1 $(pkg-config --modversion webkit2gtk-4.1)"
 
 # --- generator ----------------------------------------------------------------

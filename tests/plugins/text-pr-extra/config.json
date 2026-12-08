@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000047}",
+  "name": "Writer ApiTextPr character properties (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiTextPr SetStrikeout/SetDoubleStrikeout/SetCaps/SetSmallCaps/SetSpacing format an existing Writer selection and read back through GetTextPr"
+    }
+  ]
+}

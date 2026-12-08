@@ -26,7 +26,7 @@ Exit codes:
 Settings (environment variables, all optional):
   LO_PROGRAM          LibreOffice program folder with soffice and the uno module.
                       Default: C:\\Program Files\\LibreOffice\\program
-  PLUGINHOST_API_DIR  folder with api_shim.js, bridge.js and bridge_allowlist.json. Default: extension\\js of this repo.
+  PLUGINHOST_API_DIR  folder containing api_shim.js. Default: extension\\js of this repo.
   PLUGINHOST_TEST_PORT  UNO socket port. Default: 2083.
 
 Not verified yet: this file has not been run. It needs the build machine, the TestRunner service and LibreOffice.

@@ -60,7 +60,10 @@ Reference<XUIElement> SAL_CALL PanelFactory::createUIElement(
     }
 
     logEvent("factory", "createUIElement", rResourceURL.toUtf8().getStr());
-    return new PluginPanel(m_xContext, xParentWindow, xFrame, rResourceURL);
+    auto* panel = new PluginPanel(m_xContext, xParentWindow, xFrame, rResourceURL);
+    Reference<XUIElement> element(panel);
+    panel->startAttach();
+    return element;
 }
 
 OUString SAL_CALL PanelFactory::getImplementationName()

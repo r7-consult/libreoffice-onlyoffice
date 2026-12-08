@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000055}",
+  "name": "Writer ApiParaPr tabs (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiParagraph.SetTabs writes real Writer tab stops (center/right) alongside AddTabStop/AddLineBreak on a detached paragraph pushed into Writer"
+    }
+  ]
+}

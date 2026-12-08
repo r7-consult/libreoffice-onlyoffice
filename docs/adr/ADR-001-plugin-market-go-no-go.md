@@ -1,50 +1,29 @@
-# ADR-001: Go / no-go for the ONLYOFFICE plugin market on this architecture
+# ADR-001: Continue the Linux plugin prototype; defer the marketplace decision
 
-- Status: **Proposed** (the go/no-go is a user decision; the evidence below is complete enough to decide)
-- Date: 2026-12-01
-- Evidence base: `docs/RESULTS.md` (2026-12-01 measurements), live logs under `/tmp/ph-run/`, commits `10613e1`…`2223037`.
+- Status: **Proposed** — decision requested, not accepted
+- Date: 2026-12-02
+- Scope: Linux x86_64, LibreOffice with GTK3 and the existing undocked WebKitGTK panel
 
-## Context
+**Recommendation: conditional GO for the prototype only.** Continue testing one unmodified plugin interaction at a time. Do not advertise marketplace compatibility or authorize a marketplace release. If a security boundary or the required document effect cannot be demonstrated, stop that feature rather than counting a successful load as support.
 
-The prototype embeds one WebKitGTK page per document panel inside LibreOffice via an OXT extension
-(undocked fallback because the sidebar child-window seam is `FAIL (seam)` on the tested runtimes).
-The plugin-market question: can real, unmodified ONLYOFFICE plugins run on this host well enough to
-justify continued investment?
+## What the evidence supports
 
-## Measured evidence (Linux, LO 25.2.3.2 and 25.8.7.3)
+These are Linux prototype measurements on identified test builds, not certification of the current source tree. [RESULTS](../RESULTS.md) records the artifact and observed document text for the latest actions; [PLAN_NEXT](../PLAN_NEXT.md) orders the remaining work.
 
-| Area | Result | Source |
+| Question | Measured | Limit |
 |---|---|---|
-| Live stage matrix (13 gates: install, panel, lifecycle, protocol, command engine, crash recovery, permissions, isolation, migration, no-misclassification, latency, deny, session reuse) | PASS on both releases; post-shim re-certification 11/11 on 25.2 and 25.8 | `matrix-252b.log`, `matrix-258.log` |
-| Real-plugin load path | 3 unmodified sdkjs-plugins (helloworld, context_menu_example, example_search_replace) load, handshake, and tear down cleanly on Writer and Calc; zero protocol errors | `realplug.log` |
-| API compatibility | All 6 inventoried real methods implemented and measured: `GetCurrentWord`, `ReplaceCurrentWord`, `GetImageDataFromSelection`, `UpdateContextMenuItem`, `AddContextMenuItem`, plus `GetSelectedText`/`PasteText`; `GetImageDataFromSelection` verified end-to-end with a selected graphic (stage 14) | `stage14.log`, `docs/RESULTS.md` slices 1-3 |
-| Attach latency | median 224.5 ms (25.8) / 237 ms (25.2), both ≤ 300 ms criterion | `tests/test_stage11.py` |
-| Cold start | median 387.5 ms (n=4), warmed ~240 ms | `RESULTS.md` |
-| Memory | one panel ≈ two WebKitWebProcess helpers, ~242 + ~215 MB RSS, steady (per-plugin browser process tree) | `mem4.rss` |
-| Crash recovery | renderer reload then failure page after two failed attempts; restore-crash reproducer PASS twice | `repro_restore_deck_crash.py` |
-| Permissions | `hostPermissions` narrowing with explicit-empty deny proven by `hello-deny` fixture (stage 12) | `tests/test_stage12.py` |
-| Session isolation | per-document sessions; no cross-document leakage (stages 8, 13) | `tests/test_stage8.py`, `test_stage13.py` |
+| Can an unmodified plugin start? | On 25.2.3.2, `helloworld`, `context_menu_example` and `example_search_replace` loaded and handshook in Writer and Calc. | Three loads in each editor establish startup, not three working features. Menu registration and synthetic method replies do not exercise an upstream click or search/replace button. |
+| Can a user complete the action in Writer? | On both releases: clicking **Replace text** changed only the selected word; Hello World replaced `sample` inside surrounding text and one Undo restored the original; submitting the search form replaced all three placeholders and reached the final close request. | Separate [per-build results](../RESULTS.md); plain text and literal case-sensitive Writer search, not rich content, general search options or general SDK compatibility. |
+| Can an unmodified plugin edit Calc? | On both releases, Date Picker 1.1.0 inserted numeric dates into selected cells through its visible button; one Undo restored the fixture. | One offline plugin, default US date display, bounded selection; not a marketplace-wide result. [Gate](../RESULTS.md#calc-date-picker-physical-insertion-and-rollback). |
+| Is the host responsive? | Physical right-click → first AT-SPI observation of **Replace text**: 20/20 each, median 32.25 / 32.59 ms (25.2 / 25.8). Warm deck selection: 3.92 / 3.60 ms medians. First activation → hello handshake: 1.72 / 1.73 s, including the 1.5 s safety fallback. | Not pixel-paint timings. Cold n=1 per release; no reason here to remove saved-deck crash protection or change menu dispatch. |
+| What does it cost? | With two Writer documents open, the private office tree grew by 236,772 / 238,736 KiB PSS for the first panel, then 99,309 / 97,975 KiB for the second. | One settled snapshot per state per release, not peak memory or a scaling model. Keep existing session isolation rather than introduce renderer pooling on this evidence. |
+| Does failure stay contained? | In stage 7 a renderer kill led to reload; a second kill exhausted recovery and displayed a failure page while UNO answered. Stages 8/13 exercised session separation and same-document reuse. | Specific failure and lifecycle paths, not a general sandbox guarantee. On 25.2 stage 11 also lost the UNO bridge twice before an assertion; a retry passed. Cause unknown. |
+| Will it dock and work across releases? | Prior undocked runs on 25.2.3.2 and 25.8.7.3 exercised the Linux host. The GTK3 X11/XWayland docking probe on 25.2 reported no usable child handle. | Docking remains **FAIL (seam)** on those configurations. Historical matrices are not tied to an identical build from the current source on both releases. |
 
-## Known gaps (honest, decision-relevant)
+## Compatibility boundary and choice
 
-1. Sidebar docking is `FAIL (seam)` on the tested GTK3/X11 and XWayland runtimes; the panel runs undocked.
-   This changes UX, not plugin compatibility.
-2. Windows and macOS rows are NOT VERIFIED on this machine; WebView2/WKWebView backends are drafts.
-3. Memory is per-plugin (~450 MB combined helper RSS for one panel). Multi-plugin documents scale linearly;
-   the shared-environment optimization is deferred (PLAN_NEXT Phase 6) and gated on Windows stage 7.
-4. The interactive context-menu click path is verified at the menu-registration level, not by an automated
-   click-through (needs real UI interaction).
+The selected-image read and the real plugin’s *Replace image* action are different contracts. The latter consumes dimensions and calls `PutImageDataToSelection`; the bridge implements neither the write nor fallback dimensions when no image is selected. An inventory that matches only `executeMethod(` misses calls with a space before the parenthesis, including `AddContentControl` and `PutImageDataToSelection` in `context_menu_example/scripts/context_menu.js`. An unsupported action should remain listed, not be inferred from its name or from a successful probe.
 
-## Recommendation
+Keep the existing native document bridge and test it once with a known selection and a fresh handshake. Polling can pick up a later selection; a string-prefix check can accept a payload the plugin cannot consume. Do not broaden shims, change browser backends, or start platform ports without a failing, prioritized user interaction that justifies the cost.
 
-**Conditional GO** for the plugin market on this architecture, on Linux first:
-
-- The blocking risk (plugin API compatibility) is resolved by measurement, not assumption: real plugins load
-  and the full inventoried method surface works.
-- The remaining cost drivers are deployment form (undocked panel) and memory per plugin — both are bounded,
-  known engineering costs with planned mitigations, not architecture breakers.
-- Do not promise Windows/macOS until those backends reach the same measured bar.
-
-## Decision requested
-
-The user decides: accept (GO), reject, or defer with named conditions (e.g., "after sidebar seam or Windows run").
+**Decision requested:** approve the bounded Linux work in [PLAN_NEXT](../PLAN_NEXT.md), defer it, or stop. Revisit marketplace scope only with an agreed feature list, real user-action evidence, and measured resource and latency costs.

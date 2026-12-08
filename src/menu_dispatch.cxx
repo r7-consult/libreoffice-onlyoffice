@@ -29,12 +29,19 @@ MenuDispatch::MenuDispatch(const Reference<css::uno::XComponentContext>& ctx)
 
 void SAL_CALL MenuDispatch::initialize(const Sequence<css::uno::Any>& args)
 {
-    // ProtocolHandler passes the frame that dispatched the URL. The click must use that document's session.
+    // LO DispatchProvider passes the owner XFrame directly in the first Any.
+    // Also accept the named Frame form. Never substitute the active document.
     for (const css::uno::Any& arg : args)
     {
+        if ((arg >>= m_xFrame) && m_xFrame.is())
+            break;
         css::beans::PropertyValue prop;
         if ((arg >>= prop) && prop.Name == "Frame")
+        {
             m_xFrame.set(prop.Value, css::uno::UNO_QUERY);
+            if (m_xFrame.is())
+                break;
+        }
     }
 }
 
@@ -67,6 +74,11 @@ void SAL_CALL MenuDispatch::dispatch(const css::util::URL& url, const Sequence<c
     }
     const std::string pluginId = rest.substr(0, colon);
     const std::string itemId = rest.substr(colon + 1);
+    if (!m_xFrame.is())
+    {
+        logEvent("ctxmenu", "click_error", "missing dispatch frame");
+        return;
+    }
     const std::string sessionKey = HostService::sessionKeyFor(m_xFrame, pluginId);
     logEvent("ctxmenu", "click", sessionKey + "|" + itemId);
     // dispatch() may run on a remote thread; the web view and QuickJS belong to the main thread.

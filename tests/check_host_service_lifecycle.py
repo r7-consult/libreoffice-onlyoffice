@@ -19,7 +19,8 @@ def section(start: str, end: str) -> str:
 
 acquire = section("WebHost* HostService::acquire", "void HostService::release")
 create = section("WebHost* HostService::createSession", "WebHost* HostService::acquire")
-release = section("void HostService::release", "WebHost* HostService::find")
+release = section("void HostService::release", "void HostService::parkAttachment")
+park = section("void HostService::parkAttachment", "WebHost* HostService::find")
 failure = section("void HostService::markFailed", "std::vector<std::string> HostService::pluginIds")
 
 # First acquire creates and stores a session with all plugin-specific inputs.
@@ -47,15 +48,31 @@ closed = reuse.split("case SessionBudget::Decision::Closed", 1)[1]
 assert "m_sessions.erase(it);" in closed.split("return nullptr;", 1)[0]
 assert 'logEvent("webhost", "session-closed", sessionKey);' in closed
 
-# Release parks the existing browser while retaining the session for reattach.
-assert "if (it == m_sessions.end() || !it->second.web)" in release
-assert "it->second.web->setVisible(false);" in release
-assert "it->second.web->reparent(nullptr);" in release
-assert "m_sessions.erase" not in release
+# Every acquire replaces the attachment ID, with a counter independent of session erasure.
+assert "std::uint64_t m_lastAttachmentId = 0;" in HEADER
+assert acquire.index("attachmentId = ++m_lastAttachmentId;") < acquire.index("m_sessions.find(sessionKey)")
+assert "s.attachmentId = attachmentId;" in acquire.split("m_sessions.emplace", 1)[0]
+assert "s.attachmentId = attachmentId;" in reuse.split("s.budget.attach", 1)[0]
 
-assert "void release(const std::string& sessionKey);" in HEADER
+# Off-thread Linux disposal queues only the key and ID. Recorded UI-thread and Windows callers park inline.
+assert "m_sessions" not in release
+assert "#if defined(__linux__)" in release
+assert "if (!onMainThread())" in release
+assert "postToMainThread([sessionKey, attachmentId]" in release
+assert "HostService::instance().parkAttachment(sessionKey, attachmentId);" in release
+assert "return;" in release.split("postToMainThread", 1)[1].split("#endif", 1)[0]
+assert "parkAttachment(sessionKey, attachmentId);" in release.split("#endif", 1)[1]
+
+# A missing session or stale ID returns before GTK; only the current attachment parks.
+stale_guard = "if (it == m_sessions.end() || it->second.attachmentId != attachmentId || !it->second.web)"
+assert "m_sessions.find(sessionKey)" in park.split(stale_guard, 1)[0]
+assert "return;" in park.split(stale_guard, 1)[1].split("it->second.web->setVisible(false);", 1)[0]
+assert "it->second.web->reparent(nullptr);" in park.split("it->second.web->setVisible(false);", 1)[1]
+assert "m_sessions.erase" not in park
+
+assert "void release(const std::string& sessionKey, std::uint64_t attachmentId);" in HEADER
 assert "WebHost* find(const std::string& sessionKey);" in HEADER
-assert "void markFailed(const std::string& sessionKey);" in HEADER
+assert "void markFailed(const std::string& sessionKey, FailureKind kind);" in HEADER
 assert "SessionBudget budget;" in HEADER
 assert "#include \"session_budget.hxx\"" in HEADER
 
@@ -77,8 +94,8 @@ assert "unsaved-" in SOURCE
 assert 'return pluginId + "|untitled";' in SOURCE
 assert "[sessionKey](const std::string& json)" in create
 assert "onPageMessage(sessionKey, json)" in create
-assert "[sessionKey]()" in create
-assert "markFailed(sessionKey)" in create
+assert "[sessionKey, kind]()" in create
+assert "markFailed(sessionKey, kind)" in create
 assert 'mapFolder(s.pluginId + ".plugin.invalid", s.installDir)' in create
 
 print("check_host_service_lifecycle: PASS")

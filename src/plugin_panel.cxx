@@ -3,6 +3,7 @@
 #include "context_menu.hxx"
 #include "host_service.hxx"
 #include "log.hxx"
+#include "mainthread.hxx"
 #include "paths.hxx"
 #include "plugin_config.hxx"
 
@@ -27,15 +28,20 @@
 #include <com/sun/star/document/DocumentEvent.hpp>
 #include <com/sun/star/document/XDocumentEventBroadcaster.hpp>
 #include <cppuhelper/implbase1.hxx>
+#include <cppuhelper/weakref.hxx>
 #include <cstdlib>
 #if defined(__linux__)
-#include <glib.h>
+#include "linux_ui_source.hxx"
+#include <com/sun/star/awt/AsyncCallback.hpp>
+#include <com/sun/star/awt/XWindow2.hpp>
+#include <rtl/ref.hxx>
 #endif
 #include <filesystem>
 #include <utility>
 #include <vector>
 #include <cstring>
 #include <string>
+#include <mutex>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -50,7 +56,7 @@ class DeferListener : public cppu::WeakImplHelper1<css::document::XDocumentEvent
 {
 public:
     DeferListener(PluginPanel* owner, const css::uno::Reference<css::document::XDocumentEventBroadcaster>& broadcaster)
-        : m_owner(owner), m_broadcaster(broadcaster)
+        : m_owner(css::uno::Reference<css::ui::XUIElement>(owner)), m_broadcaster(broadcaster)
     {
     }
     void SAL_CALL documentEventOccured(const css::document::DocumentEvent& e) override
@@ -59,24 +65,36 @@ public:
         if (name != "OnNew" && name != "OnLoad" && name != "OnLoadFinished" && name != "OnLoadDone")
             return;
         logEvent("panel", "defer-ready", name);
-        if (m_owner)
-            m_owner->finishAttach();
+        css::uno::Reference<css::ui::XUIElement> owner;
+        {
+            std::lock_guard<std::mutex> guard(m_mutex);
+            owner = m_owner;
+        }
+        if (owner.is())
+            static_cast<PluginPanel*>(owner.get())->finishAttachOnMainThread();
     }
     void SAL_CALL disposing(const css::lang::EventObject&) override
     {
-        m_owner = nullptr;
+        std::lock_guard<std::mutex> guard(m_mutex);
+        m_owner.clear();
         m_broadcaster.clear();
     }
     void detach()
     {
-        if (m_broadcaster.is())
-            m_broadcaster->removeDocumentEventListener(this);
-        m_owner = nullptr;
-        m_broadcaster.clear();
+        css::uno::Reference<css::document::XDocumentEventBroadcaster> broadcaster;
+        {
+            std::lock_guard<std::mutex> guard(m_mutex);
+            m_owner.clear();
+            broadcaster = m_broadcaster;
+            m_broadcaster.clear();
+        }
+        if (broadcaster.is())
+            broadcaster->removeDocumentEventListener(this);
     }
 
 private:
-    PluginPanel* m_owner;
+    std::mutex m_mutex;
+    css::uno::WeakReference<css::ui::XUIElement> m_owner;
     css::uno::Reference<css::document::XDocumentEventBroadcaster> m_broadcaster;
 };
 
@@ -204,13 +222,168 @@ void attachContextMenuToFrame(const Reference<css::frame::XFrame>& frame, const 
 }
 }
 
+#if defined(__linux__)
+// Unlike the shared mainthread executor, this receiver never queues its payload
+// behind another task. The VCL PostUserEvent that called notify holds SolarMutex.
+class LockedAttachCallback final : public cppu::WeakImplHelper1<css::awt::XCallback>
+{
+public:
+    explicit LockedAttachCallback(PluginPanel* panel) : m_panel(panel) {}
+    void SAL_CALL notify(const css::uno::Any&) override
+    {
+        try { m_panel->deliverLockedAttach(); }
+        catch (...) { logEvent("panel", "error", "locked attach callback failed"); }
+    }
+private:
+    rtl::Reference<PluginPanel> m_panel;
+};
+
+class DisposeAttachListener final : public cppu::WeakImplHelper1<css::lang::XEventListener>
+{
+public:
+    explicit DisposeAttachListener(PluginPanel* panel) : m_panel(panel) {}
+    // Used only on the Linux UI thread, and armed only within peer->dispose().
+    bool armed = false;
+    bool called = false;
+    void SAL_CALL disposing(const css::lang::EventObject&) override
+    {
+        if (!isLinuxUiThread() || !armed || called)
+            return;
+        called = true;
+        m_panel->finishAttach();
+    }
+private:
+    rtl::Reference<PluginPanel> m_panel;
+};
+
+namespace
+{
+// The panel owns the creator's GSource reference. GLib keeps a separate strong
+// panel reference through any in-flight dispatch, even if another thread cancels.
+void armPanelSource(GSource* source, GSourceFunc fn, PluginPanel* panel)
+{
+    panel->acquire();
+    g_source_set_callback(source, fn, panel, [](gpointer p) { static_cast<PluginPanel*>(p)->release(); });
+    g_source_attach(source, nullptr);
+}
+
+void cancelPanelSource(GSource* source)
+{
+    if (source)
+    {
+        g_source_destroy(source);
+        g_source_unref(source);
+    }
+}
+}
+
 int PluginPanel::onDeferFallback(void* data)
 {
     auto* self = static_cast<PluginPanel*>(data);
-    self->m_fallbackId = 0;
-    logEvent("panel", "defer-fallback", "no document event; attaching after 1.5 s");
-    self->finishAttach();
-    return 0;
+    logEvent("panel", "defer-fallback", "no document event; posting attach after 1.5 s");
+    self->postFinishAttach();
+    return G_SOURCE_REMOVE;
+}
+
+void PluginPanel::deliverLockedAttach()
+{
+    if (isLinuxUiThread())
+    {
+        finishAttach();
+        return;
+    }
+    std::lock_guard<std::mutex> guard(m_dispatchMutex);
+    if (m_disposed || m_uiSource)
+        return;
+    // A remote UNO worker may drain VCL events inside GTK's nested clipboard
+    // loop. Leave that worker immediately; never wait for the UI or repost here.
+    logEvent("panel", "defer-offmain", "locked callback on worker; waiting for UI dispatch");
+    m_uiSource = newLinuxUiSource();
+    armPanelSource(m_uiSource, [](gpointer p) -> gboolean {
+        try { static_cast<PluginPanel*>(p)->attachWithPeerLock(); }
+        catch (...) { logEvent("panel", "error", "UI peer attach failed"); }
+        return G_SOURCE_REMOVE;
+    }, this);
+}
+
+void PluginPanel::attachWithPeerLock()
+{
+    {
+        std::lock_guard<std::mutex> guard(m_dispatchMutex);
+        if (m_disposed)
+            return;
+    }
+    // VCLXWindow::dispose synchronously notifies its XComponent listeners
+    // under SolarMutex on the caller's thread (LO Linux GTK3). A raw GSource
+    // has affinity here but not that lock. Never show or execute the dialog.
+    auto toolkit = css::awt::Toolkit::create(m_xContext);
+    WindowDescriptor desc;
+    desc.Type = css::awt::WindowClass_TOP;
+    desc.WindowServiceName = "dialog";
+    desc.ParentIndex = -1;
+    desc.Bounds = css::awt::Rectangle(0, 0, 20, 20);
+    rtl::Reference<DisposeAttachListener> listener(new DisposeAttachListener(this));
+    auto peer = toolkit->createWindow(desc);
+    if (!peer.is())
+    {
+        logEvent("panel", "error", "UI lock dialog peer unavailable");
+        return;
+    }
+    try
+    {
+        Reference<css::awt::XWindow2> window(peer, css::uno::UNO_QUERY_THROW);
+        if (!window->isVisible())
+        {
+            peer->addEventListener(listener.get());
+            listener->armed = true;
+        }
+        peer->dispose();
+        listener->armed = false;
+        if (!listener->called)
+            logEvent("panel", "error", "missing synchronous hidden-peer dispose callback");
+    }
+    catch (...)
+    {
+        listener->armed = false;
+        try { peer->dispose(); } catch (...) {}
+        throw;
+    }
+}
+#endif
+
+void PluginPanel::finishAttachOnMainThread()
+{
+#if !defined(__linux__)
+    if (onMainThread())
+    {
+        finishAttach();
+        return;
+    }
+    logEvent("panel", "defer-offmain", "document event arrived off the main thread; posting");
+#endif
+    postFinishAttach();
+}
+
+void PluginPanel::postFinishAttach()
+{
+#if defined(__linux__)
+    {
+        std::lock_guard<std::mutex> guard(m_dispatchMutex);
+        if (m_disposed || m_attachRequested)
+            return;
+        m_attachRequested = true;
+    }
+    try
+    {
+        auto queue = css::awt::AsyncCallback::create(m_xContext);
+        queue->addCallback(new LockedAttachCallback(this), css::uno::Any());
+    }
+    catch (...) { logEvent("panel", "error", "cannot post locked attach callback"); }
+#else
+    css::uno::Reference<css::uno::XInterface> self(static_cast<cppu::OWeakObject*>(this));
+    PluginPanel* panel = this;
+    postToMainThread([self, panel]() { panel->finishAttach(); });
+#endif
 }
 
 PluginPanel::PluginPanel(const Reference<XComponentContext>& ctx,
@@ -237,6 +410,12 @@ PluginPanel::PluginPanel(const Reference<XComponentContext>& ctx,
     m_xChild = m_xWindow;
     m_childWidth = aSize.Width;
     m_childHeight = aSize.Height;
+}
+
+void PluginPanel::startAttach()
+{
+    if (!m_xChild.is())
+        return;
     css::uno::Reference<css::frame::XModel> model;
     if (m_xFrame.is() && m_xFrame->getController().is())
         model.set(m_xFrame->getController()->getModel(), css::uno::UNO_QUERY);
@@ -245,40 +424,79 @@ PluginPanel::PluginPanel(const Reference<XComponentContext>& ctx,
     {
         // Never build the browser inside LibreOffice's document-load stack; wait for its event or the
         // bounded fallback below, whichever comes first.
-        m_deferRaw = new pluginhost::DeferListener(this, broadcaster);
-        m_xDefer = m_deferRaw;
-        broadcaster->addDocumentEventListener(m_xDefer);
+        m_xDefer = new DeferListener(this, broadcaster);
+        auto listener = m_xDefer;
+        broadcaster->addDocumentEventListener(listener);
 #if defined(__linux__)
-        m_fallbackId = g_timeout_add(1500, onDeferFallback, this);
+        std::lock_guard<std::mutex> guard(m_dispatchMutex);
+        if (!m_disposed && !m_attachRequested)
+        {
+            m_fallbackSource = g_timeout_source_new(1500);
+            armPanelSource(m_fallbackSource, onDeferFallback, this);
+        }
 #endif
         logEvent("panel", "defer", "waiting for document load/new event");
         return;
     }
+#if defined(__linux__)
+    postFinishAttach();
+#else
     finishAttach();
+#endif
 }
 
 void PluginPanel::finishAttach()
 {
-    if (m_attached || m_attaching)
-        return;
 #if defined(__linux__)
-    if (m_fallbackId)
+    if (!isLinuxUiThread())
     {
-        g_source_remove(static_cast<guint>(m_fallbackId));
-        m_fallbackId = 0;
+        logEvent("panel", "error", "refused attach off UI thread");
+        return;
     }
-#endif
-    if (m_deferRaw)
+    GSource* fallback;
+    GSource* ui;
     {
-        m_deferRaw->detach();
-        m_deferRaw = nullptr;
+        std::lock_guard<std::mutex> guard(m_dispatchMutex);
+        if (m_disposed || m_attached || m_attaching)
+            return;
+        m_attaching = true;
+        fallback = std::exchange(m_fallbackSource, nullptr);
+        ui = std::exchange(m_uiSource, nullptr);
     }
-    m_xDefer.clear();
-    if (!m_xWindow.is() || !m_xChild.is())
+    cancelPanelSource(fallback);
+    cancelPanelSource(ui);
+#else
+    if (m_disposed || m_attached || m_attaching)
         return;
     m_attaching = true;
-    attachPlugin(m_xChild, m_childWidth, m_childHeight);
+#endif
+    try { attachReadyPanel(); }
+    catch (...) { logEvent("panel", "error", "cannot finish attaching panel"); }
+#if defined(__linux__)
+    {
+        std::lock_guard<std::mutex> guard(m_dispatchMutex);
+        m_attaching = false;
+        if (!m_disposed)
+            return;
+    }
+    // dispose() can arrive even from a nested callback inside attach. Don't
+    // wait for the UI while holding a UNO lock. The in-flight owner cleans up.
+    disposePanel();
+#else
     m_attaching = false;
+#endif
+}
+
+void PluginPanel::attachReadyPanel()
+{
+    if (m_xDefer.is())
+    {
+        static_cast<DeferListener*>(m_xDefer.get())->detach();
+        m_xDefer.clear();
+    }
+    if (!m_xWindow.is() || !m_xChild.is())
+        return;
+    attachPlugin(m_xChild, m_childWidth, m_childHeight);
     if (m_attached && !m_sessionKey.empty())
         attachContextMenuToFrame(m_xFrame, m_sessionKey);
 }
@@ -367,7 +585,7 @@ void PluginPanel::attachPlugin(const Reference<XWindow>& xChild, sal_Int32 width
         logEvent("panel", "fallback-floating", "no child XID; using an undocked window");
     WebHost* web = HostService::instance().acquire(m_sessionKey, m_pluginId, hwnd, pageUrl,
                                                    pluginDataDir(m_pluginId, docKey), cfg.installDir, model,
-                                                   width, height);
+                                                   width, height, m_attachmentId);
     if (!web)
     {
         logEvent("panel", "error", "host service acquire failed");
@@ -425,27 +643,40 @@ sal_Int32 SAL_CALL PluginPanel::getMinimalWidth()
 
 void SAL_CALL PluginPanel::disposing()
 {
+#if defined(__linux__)
+    GSource* fallback;
+    GSource* ui;
+    {
+        std::lock_guard<std::mutex> guard(m_dispatchMutex);
+        m_disposed = true;
+        if (m_attaching)
+            return;
+        fallback = std::exchange(m_fallbackSource, nullptr);
+        ui = std::exchange(m_uiSource, nullptr);
+    }
+    cancelPanelSource(fallback);
+    cancelPanelSource(ui);
+#else
+    m_disposed = true;
+#endif
+    disposePanel();
+}
+
+void PluginPanel::disposePanel()
+{
     osl::MutexGuard guard(m_aMutex);
     logEvent("panel", "disposed", m_sResourceURL.toUtf8().getStr());
     // Stage 3: the session stays alive; only the view is hidden and detached.
-#if defined(__linux__)
-    if (m_fallbackId)
+    if (m_xDefer.is())
     {
-        g_source_remove(static_cast<guint>(m_fallbackId));
-        m_fallbackId = 0;
+        static_cast<DeferListener*>(m_xDefer.get())->detach();
+        m_xDefer.clear();
     }
-#endif
-    if (m_deferRaw)
-    {
-        m_deferRaw->detach();
-        m_deferRaw = nullptr;
-    }
-    m_xDefer.clear();
     if (m_xWindow.is() && m_xResizeListener.is())
         m_xWindow->removeWindowListener(m_xResizeListener);
     m_xResizeListener.clear();
     if (m_attached)
-        HostService::instance().release(m_sessionKey); // parks this document's browser before the window dies
+        HostService::instance().release(m_sessionKey, m_attachmentId);
     m_attached = false;
     Reference<css::lang::XComponent> xComp(m_xWindow, css::uno::UNO_QUERY);
     m_xWindow.clear();

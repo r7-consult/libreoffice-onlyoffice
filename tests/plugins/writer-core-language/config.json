@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000060}",
+  "name": "Writer Core language (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiCore.SetLanguage is a real metadata write, an equal-language call is a no-op with no extra Undo, and a script/variant tag is refused before any write"
+    }
+  ]
+}

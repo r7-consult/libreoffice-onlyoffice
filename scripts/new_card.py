@@ -155,7 +155,7 @@ def main(argv):
     args = ap.parse_args(argv)
     test_extras = {"SETUP": args.setup, "ARG": args.arg, "READBACK": args.readback}
 
-    # The class name becomes a file name: "../../bridge" would append member blocks to extension/js/bridge.js.
+    # The class name becomes a file name: "../../api_shim" would append member blocks to extension/js/api_shim.js.
     if not IDENT.match(args.cls):
         print("refused: --class must be a plain identifier", file=sys.stderr)
         return 1

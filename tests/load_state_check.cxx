@@ -74,6 +74,7 @@ void readinessClearsSynchronously()
     Attempt a = take(s);
     CHECK(a.number == 1 && a.url == kPage);
     CHECK(!s.ready());
+    CHECK(EQ(s.started(kPage, a.number), Action::Ignored));
     CHECK(EQ(s.loaded(kPage, a.number), Action::Finished));
     CHECK(s.ready());
     s.start(kOther);
@@ -83,6 +84,7 @@ void readinessClearsSynchronously()
     Attempt b = take(s);
     CHECK(b.number == 1 && b.url == kOther); // a new navigation gets a fresh budget
     CHECK(s.loadsLeft() == 1);
+    CHECK(EQ(s.started(kOther, b.number), Action::Ignored));
     CHECK(EQ(s.loaded(kOther, b.number), Action::Finished));
     CHECK(s.ready());
 }
@@ -134,11 +136,39 @@ void loadFinishedStaysReady()
     LoadState s;
     s.start(kPage);
     Attempt a = take(s);
+    CHECK(EQ(s.started(kPage, a.number), Action::Ignored));
     CHECK(EQ(s.loaded(kPage, a.number), Action::Finished));
     CHECK(s.ready());
     std::string url = kPage;
     int attempt = a.number;
     CHECK(EQ(s.loadFailed(url, attempt), Action::Stale));
+}
+
+// A page can fail without ever getting past STARTED: WebKitGTK reports a custom-scheme main-frame
+// failure as LOAD_FAILED during the STARTED phase (measured live, stage 10b run 25.2.3.2.58GS).
+// The recovery load is requested from inside that handler, so the failed attempt's own
+// LOAD_FINISHED arrives after the counter already numbers the recovery attempt. Reporting it as
+// loaded turned a 404 into "webhost|loaded" and left the recovery attempt unresolved forever, so
+// the failure page and the resource-failed report never ran.
+void finishBeforeStartIsNotLoaded()
+{
+    LoadState s;
+    s.start(kPage);
+    Attempt a = take(s); // attempt 1
+    CHECK(EQ(s.started(kPage, a.number), Action::Ignored));
+    std::string url = kPage;
+    int attempt = a.number;
+    CHECK(EQ(s.loadFailed(url, attempt), Action::Load)); // recovery reserved and numbered
+    CHECK(attempt == 2);
+    // The failed attempt's own LOAD_FINISHED arrives now; the handler can only name attempt 2.
+    CHECK(EQ(s.loaded(kPage, 2), Action::Ignored));
+    CHECK(!s.ready()); // a 404 is never a healthy page
+    // The recovery load starts and fails again: the budget is spent and the session fails.
+    CHECK(EQ(s.started(kPage, 2), Action::Ignored));
+    std::string url2 = kPage;
+    int attempt2 = 2;
+    CHECK(EQ(s.loadFailed(url2, attempt2), Action::Failed));
+    CHECK(!s.navigating());
 }
 
 // Finding 4: the false `loaded` log came from a LOAD_FINISHED that immediately started a pending
@@ -184,10 +214,12 @@ void readyPageCrashReloadsOnce()
     LoadState s;
     s.start(kPage);
     Attempt a = take(s);
+    CHECK(EQ(s.started(kPage, a.number), Action::Ignored));
     CHECK(EQ(s.loaded(kPage, a.number), Action::Finished));
     int attempt = 0;
     CHECK(EQ(s.readyCrash(attempt), Action::Load));
     CHECK(attempt == 2);
+    CHECK(EQ(s.started(kPage, attempt), Action::Ignored));
     CHECK(EQ(s.loaded(kPage, attempt), Action::Finished));
     CHECK(EQ(s.readyCrash(attempt), Action::Failed));
     CHECK(attempt == 0);
@@ -268,6 +300,7 @@ int main()
     nonCurrentAttemptEventsAreStale();
     readyPageCrashReloadsOnce();
     refusedAttemptIsNotRepeated();
+    finishBeforeStartIsNotLoaded();
     sessionClosesAfterBoundedFailures();
     duplicateFailureIsCountedOnce();
     missingBrowserIsRecreated();

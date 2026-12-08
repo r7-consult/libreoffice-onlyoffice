@@ -17,6 +17,11 @@
 #
 # Like gen_uno_headers.ps1 this passes no -T type list: every type is generated, so there is no list that can drift
 # from the #include lines in src/.
+#
+# A build tree that reuses pre-generated headers (see build.sh) will not contain a type introduced by a *new*
+# #include until this script is re-run into that same PH_GEN_DIR. Example: slice 55 needed
+# com/sun/star/text/XContentControlsSupplier.hpp, which the system SDK's pre-generated set lacked, so the build
+# was regenerated with this script before it would compile.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

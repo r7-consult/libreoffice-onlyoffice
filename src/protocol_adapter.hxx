@@ -33,6 +33,10 @@ private:
     // recalc: the page's isCalc flag. False skips the recalculation after the command.
     void handleCallCommand(const std::string& sessionKey, long long id, const std::string& source, const std::string& scopeJson,
                            bool recalc);
+    // Asc.plugin.executeCommand("command", script): a RAW script run in statement mode (same engine path
+    // as handleCallCommand, one Undo). Replies as command_result so the page's callback fires.
+    void handleCommandScript(const std::string& sessionKey, long long id, const std::string& script,
+                             const std::string& scopeJson, bool recalc);
 
     // Sends a complete JSON object to the page. resultJson must already be valid JSON.
     // sessionKey is pluginId|document for a panel session.

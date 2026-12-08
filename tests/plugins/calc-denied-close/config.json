@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000021}",
+  "name": "Calc denied close (fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": [],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Close-with-script under an empty grant: the deferred close must still hide the panel (slice 48)"
+    }
+  ]
+}

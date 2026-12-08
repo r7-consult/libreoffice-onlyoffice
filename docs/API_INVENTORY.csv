@@ -2113,3 +2113,9 @@ M2111,executeMethod,SelectContentControl,plugin,1,no,,UNCLASSIFIED,Examples/Plug
 M2112,executeMethod,SetFormValue,plugin,1,no,,UNCLASSIFIED,Examples/Plugins/Word/Plugin/Events/onBlurContentControl.js
 M2113,executeMethod,SetParagraphHtml,plugin,1,no,,UNCLASSIFIED,Examples/Plugins/Word/Api/Methods/SetParagraphHtml.js
 M2114,executeMethod,UpdateAddinFields,plugin,1,no,,UNCLASSIFIED,Examples/Plugins/Word/Api/Methods/UpdateAddinFields.js
+M2115,executeMethod,PasteHtml,plugin,8,yes,,UNCLASSIFIED,highlightcode
+M2116,attachEditorEvent,onTargetPositionChanged,plugin,7,yes,,UNCLASSIFIED,quicktranslator
+M2137,executeMethod,GetVersion,plugin,5,no,,UNCLASSIFIED,Examples/Plugins/Cell/Api/Methods/GetVersion.js
+M2138,executeMethod,GetCurrentWord,plugin,2,no,,UNCLASSIFIED,Examples/Plugins/Word/Api/Methods/GetCurrentWord.js
+M2139,executeMethod,GetSelectedText,plugin,5,no,,UNCLASSIFIED,Examples/Plugins/Cell/Api/Methods/GetSelectedText.js
+M2140,executeMethod,ReplaceCurrentWord,plugin,1,no,,UNCLASSIFIED,Examples/Plugins/Word/Api/Methods/ReplaceCurrentWord.js

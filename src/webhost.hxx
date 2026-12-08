@@ -8,6 +8,15 @@
 
 namespace pluginhost
 {
+// Why a session failed. A resource failure means the page itself could not be loaded (missing file,
+// bad path, refused resource); a renderer failure means the web process crashed. They must stay
+// distinct so the session log reports the real cause instead of blaming the renderer for a 404.
+enum class FailureKind
+{
+    Resource,
+    Renderer,
+};
+
 class WebHost
 {
 public:
@@ -31,8 +40,9 @@ public:
 
     virtual void setMessageHandler(MessageHandler handler) = 0;
 
-    // Called when the renderer process fails (stage 7). Runs on the LibreOffice main thread.
-    using FailureHandler = std::function<void()>;
+    // Called when the page could not be loaded after recovery (stage 7 / stage 10b). kind says whether
+    // the resource or the renderer was at fault. Runs on the LibreOffice main thread.
+    using FailureHandler = std::function<void(FailureKind)>;
     virtual void setFailureHandler(FailureHandler handler) = 0;
 
     // Serves folder at https://<hostName>/ (read-only, deny cross-origin). Plugin pages are then

@@ -1,25 +1,10 @@
-"""Stage 12 gate (draft): the hostPermissions deny path is enforced live.
+"""Stage 12: enforce empty and read-only hostPermissions in live office sessions.
 
-Fixture: tests/plugins/hello-deny declares "hostPermissions": [] (present but
-empty), so every gated message type is refused (src/protocol_adapter.cxx:86-97).
-
-Pass:
-  - the hello-deny plugin attaches and handshakes (`protocol|handshake|hello-deny`);
-  - at least one `protocol|denied|hello-deny|` line is logged, i.e. the C++ gate
-    fired for a gated message type;
-  - the attached session is hello-deny (`webhost|created|hello-deny|`) and the
-    plain hello plugin never attached (no `webhost|created|hello|` line after
-    the mark).
-
-Design note: the page-side probes cannot report their outcome through LogTest,
-because LogTest is itself an executeMethod and needs document.read — with an
-empty declared list every executeMethod/callCommand is refused before it reaches
-the document bridge. The observable contract is therefore host-side only: the
-`protocol|denied` log lines. tests/plugins/hello-deny/code.js still calls
-executeMethod("GetSelectedText") and callCommand on init so the gate has
-something to refuse; the PermissionDenied replies are only observable inside
-the page and are deliberately not asserted here.
+Use a PH_TEST_HOOKS build and point PLUGINHOST_PLUGINS_DIR at tests/plugins.
+An empty grant cannot LogTest, so check both host denials. For read-only,
+verify the method replies in the page and the final Writer body through UNO.
 """
+import argparse
 import json
 import os
 import sys
@@ -28,36 +13,47 @@ sys.path.insert(0, os.path.dirname(__file__))
 import harness  # noqa: E402
 
 
-def run():
-    # PLUGINHOST_PLUGIN is read by the panel inside soffice (choosePlugin in
-    # src/plugin_panel.cxx); the runner script passes this process's environment
-    # through to soffice, so it must be set BEFORE harness.Office().start().
-    os.environ["PLUGINHOST_PLUGIN"] = "hello-deny"
+def check_fixture(plugin):
+    os.environ["PLUGINHOST_PLUGIN"] = plugin
     mark = harness.log_mark()
     office = harness.Office().start()
-    results = {}
     doc = None
     try:
-        doc = office.new_document("calc")
+        readonly = plugin == "hello-readonly"
+        doc = office.new_document("writer" if readonly else "calc")
+        if readonly:
+            harness.select_all_text(doc)
         frame = doc.getCurrentController().getFrame()
         frame.activate()  # stage 8 showed frames must be activated before deck activation
         harness.show_sidebar_deck(office, frame, "PluginHostDeck")
 
-        created = harness.wait_for_new_log(
-            mark, lambda l: "|webhost|created|hello-deny|" in l, timeout=30)
-        if not created:
-            raise RuntimeError("no webhost|created|hello-deny| log line")
+        def wait(fragment):
+            return harness.wait_for_new_log(mark, lambda line: fragment in line, timeout=30)
 
-        handshake = harness.wait_for_new_log(
-            mark, lambda l: "|protocol|handshake|hello-deny|" in l, timeout=30)
-        denied = harness.wait_for_new_log(
-            mark, lambda l: "|protocol|denied|hello-deny|" in l, timeout=30)
-
-        lines = harness.read_log_lines()[mark:]
-        results["createdLine"] = created[-1]
-        results["handshake"] = bool(handshake)
-        results["deniedLines"] = denied
-        results["noPlainHelloSession"] = not any("|webhost|created|hello|" in l for l in lines)
+        assert wait(f"|webhost|created|{plugin}|"), f"no session for {plugin}"
+        assert wait(f"|protocol|handshake|{plugin}|"), f"no handshake for {plugin}"
+        if readonly:
+            marker = "|plugin-test|readonly_replies|"
+            replies = wait(marker)
+            assert replies, "no read-only probe results"
+            actual = json.loads(replies[-1].split(marker, 1)[1])
+            body = doc.getText().getString()
+            print("readonly replies:", actual, "Writer body:", repr(body))
+            denied = "PermissionDenied: plugin lacks document.edit"
+            assert actual == {"GetSelectedText": "abc", "PasteText": denied,
+                              "ReplaceCurrentWord": denied}, actual
+            assert body == "abc", body
+        else:
+            # The raw "command" channel shares document.edit; it must be denied AND replied to (the
+            # hello-deny fixture fires it so this line proves the fix in protocol_adapter.cxx).
+            # executeMethod denials carry the method name and the encoded args
+            # (`executeMethod|GetSelectedText|[]`); raw command/callCommand denials have no
+            # single method name/args and keep the shorter shape.
+            for fragment in ["|protocol|denied|{}|executeMethod|GetSelectedText|[]|needs document.read".format(plugin),
+                             f"|protocol|denied|{plugin}|callCommand|needs document.edit",
+                             f"|protocol|denied|{plugin}|command|needs document.edit"]:
+                assert wait(fragment), fragment
+        assert not any("|webhost|created|hello|" in line for line in harness.read_log_lines()[mark:])
     finally:
         if doc is not None:
             try:
@@ -66,13 +62,22 @@ def run():
                 pass
         office.stop()
 
-    print(json.dumps(results, indent=2))
-    return (bool(results.get("handshake"))
-            and bool(results.get("deniedLines"))
-            and bool(results.get("noPlainHelloSession")))
+
+def run():
+    check_fixture("hello-deny")
+    check_fixture("hello-readonly")
+    return True
 
 
 if __name__ == "__main__":
-    result = run()
-    print("stage12:", "PASS" if result else "FAIL")
-    sys.exit(0 if result else 1)
+    parser = argparse.ArgumentParser(description="Run Stage 12 permission checks.")
+    parser.add_argument("fixture", nargs="?", choices=("hello-deny", "hello-readonly"),
+                        help="run one fixture (default: run both)")
+    args = parser.parse_args()
+    if args.fixture is None:
+        result = run()
+        print("stage12:", "PASS" if result else "FAIL")
+        sys.exit(0 if result else 1)
+
+    check_fixture(args.fixture)
+    print(f"stage12 ({args.fixture}): PASS")

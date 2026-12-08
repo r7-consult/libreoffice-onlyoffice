@@ -1,0 +1,6 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000003}",
+  "name": "Hello (read-only fixture)",
+  "hostPermissions": ["document.read"],
+  "variations": [{"url": "index.html"}]
+}

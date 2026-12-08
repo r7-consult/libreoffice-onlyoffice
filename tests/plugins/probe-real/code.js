@@ -34,8 +34,10 @@
     (function pollImage() {
       tries++;
       Asc.plugin.executeMethod("GetImageDataFromSelection", [], function (result) {
-        if (result !== undefined && result !== null) {
-          report("image_data", { bytes: String(result).length, head: String(result).slice(0, 16) });
+        // The bridge answer is already the {src, width, height} object ONLYOFFICE returns; the
+        // executeMethod callback hands back the parsed value, so report it unchanged for the gate.
+        if (result && typeof result === "object" && typeof result.src === "string") {
+          report("image_data", { src: result.src, width: result.width, height: result.height });
         } else if (tries < 40) {
           setTimeout(pollImage, 500);
         } else {

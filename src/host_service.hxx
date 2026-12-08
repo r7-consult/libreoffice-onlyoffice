@@ -13,6 +13,7 @@
 #include <com/sun/star/frame/XModel.hpp>
 #include <com/sun/star/uno/XComponentContext.hpp>
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -57,18 +58,20 @@ public:
     // that later commands must edit, including when another document is active.
     WebHost* acquire(const std::string& sessionKey, const std::string& pluginId, void* parentHandle,
                      const std::string& pageUrl, const std::string& dataDir, const std::string& installDir,
-                     const css::uno::Reference<css::frame::XModel>& model, int width, int height);
+                     const css::uno::Reference<css::frame::XModel>& model, int width, int height,
+                     std::uint64_t& attachmentId);
 
-    // Hides the browser and parks it in a hidden window. The page keeps running.
-    void release(const std::string& sessionKey);
+    // Parks the browser if this attachment is still current. The page keeps running.
+    void release(const std::string& sessionKey, std::uint64_t attachmentId);
 
     WebHost* find(const std::string& sessionKey);
 
     // Document bound when the session was created. Empty when the session or model is gone.
     css::uno::Reference<css::frame::XModel> modelFor(const std::string& sessionKey) const;
 
-    // Called by the browser when its page could not be loaded after recovery (stage 7).
-    void markFailed(const std::string& sessionKey);
+    // Called by the browser when its page could not be loaded after recovery (stage 7 / stage 10b).
+    // kind says whether a resource or the renderer was at fault; both spend the same budget.
+    void markFailed(const std::string& sessionKey, FailureKind kind);
 
     // Plugin ids of sessions created so far (for logs and tests).
     std::vector<std::string> pluginIds() const;
@@ -85,13 +88,16 @@ private:
         std::string pluginId; // package id; the map key also contains the document token
         css::uno::Reference<css::frame::XModel> model;
         SessionBudget budget;
+        std::uint64_t attachmentId = 0;
         int createCount = 0; // for logs
     };
 
     WebHost* createSession(const std::string& sessionKey, Session& s, void* parentHandle, int width, int height);
+    void parkAttachment(const std::string& sessionKey, std::uint64_t attachmentId);
 
     mutable std::mutex m_ctxMutex;
     css::uno::Reference<css::uno::XComponentContext> m_ctx;
     std::map<std::string, Session> m_sessions;
+    std::uint64_t m_lastAttachmentId = 0; // advanced on the serialized acquire path, even across session erasure
 };
 }

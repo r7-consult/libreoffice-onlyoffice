@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000021}",
+  "name": "Writer paragraph list and current paragraph (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiDocument.GetAllParagraphs() and GetCurrentParagraph() report the same body paragraphs the document has, and that the current paragraph is the one the selection starts in"
+    }
+  ]
+}

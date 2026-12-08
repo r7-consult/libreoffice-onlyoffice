@@ -9,10 +9,12 @@ Environment (set by scripts\\env.ps1):
   PLUGINHOST_PROFILE_DIR    isolated user profile directory
   PLUGINHOST_LOG            log file the extension appends to
 """
+from contextlib import suppress
 import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 PORT = int(os.environ.get("PLUGINHOST_PORT", "2202"))
 
@@ -41,6 +43,10 @@ def _soffice_executable():
         return override
     name = "soffice.exe" if os.name == "nt" else "soffice"
     return os.path.join(_lo_program(), name)
+
+
+def profile_arg():
+    return "-env:UserInstallation=" + Path(os.environ["PLUGINHOST_PROFILE_DIR"]).resolve().as_uri()
 
 
 _ensure_ure_bootstrap()
@@ -83,12 +89,11 @@ class Office:
 
     def start(self, timeout=60):
         _require_linux_display()
-        profile = os.environ["PLUGINHOST_PROFILE_DIR"].replace("\\", "/")
         soffice = _soffice_executable()
         accept = f"socket,host=localhost,port={PORT};urp;"
         self.proc = subprocess.Popen(
             [soffice, "--norestore", "--nologo", "--nodefault",
-             f"-env:UserInstallation=file:///{profile}",
+             profile_arg(),
              f"--accept={accept}"],
             env=None if os.name == "nt" else linux_plugin_environment())
         local = self.uno.getComponentContext()
@@ -127,6 +132,61 @@ class Office:
             self.proc = None
 
 
+class _CheckedOffice:
+    # A generator context manager assigns __traceback__ on exceptions. PyUNO
+    # treats that assignment as a UNO struct write and masks the original error.
+    def __init__(self, timeout):
+        self.timeout = timeout
+
+    def dump_names(self):
+        return {dump.name for dump in self.crash_dir.glob("*.dmp")}
+
+    @staticmethod
+    def report(message, *args):
+        with suppress(BaseException):
+            print(message.format(*args), file=sys.stderr, flush=True)
+
+    def stop_after_failure(self):
+        try:
+            self.office.stop()
+        except BaseException as error:
+            self.report("Office cleanup failed: {}", error)
+
+    def __enter__(self):
+        self.crash_dir = Path(os.environ["PLUGINHOST_PROFILE_DIR"]).resolve() / "crash"
+        self.existing_dumps = self.dump_names()
+        self.office = Office()
+        try:
+            self.office.start(timeout=self.timeout)
+        except BaseException:
+            self.stop_after_failure()
+            raise
+        self.proc = self.office.proc
+        return self.office
+
+    def shutdown_details(self):
+        return self.proc.poll(), sorted(self.dump_names() - self.existing_dumps)
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if exc_type is not None:
+            self.stop_after_failure()
+            try:
+                self.report("Office shutdown after test failure: status={}, new dumps={}", *self.shutdown_details())
+            except BaseException as error:
+                self.report("Office shutdown diagnostics failed: {}", error)
+            return False
+
+        self.office.stop()
+        status, new_dumps = self.shutdown_details()
+        if status != 0 or new_dumps:
+            raise RuntimeError(f"Office shutdown failed: status={status}, new dumps={new_dumps}")
+
+
+def checked_office(timeout=30):
+    """Own an office and require a clean exit and no new dumps after a passing test."""
+    return _CheckedOffice(timeout)
+
+
 def select_all_text(doc):
     """Writer helper: replaces the body with text and selects it all through the view cursor."""
     doc.getText().setString("abc")
@@ -138,6 +198,29 @@ def select_all_text(doc):
 def cell_string(doc, sheet_index, address):
     sheet = doc.getSheets().getByIndex(sheet_index)
     return sheet.getCellRangeByName(address).getString()
+
+
+def sheet(doc, index=0):
+    """The sheet a Calc gate reads."""
+    return doc.getSheets().getByIndex(index)
+
+
+def wait_cell(doc, address, prefix=None, timeout=45, exact=False):
+    """Polls one sheet-0 cell until its string matches `prefix`.
+
+    The match is a prefix test unless `exact` is set, in which case the whole string must equal
+    `prefix`. With `prefix` None, any non-empty cell matches.
+
+    Returns the cell string, or None on timeout. The shared polling loop behind Calc gates; the
+    caller keeps every editor-specific assertion.
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        value = cell_string(doc, 0, address)
+        if value and (prefix is None or (value == prefix if exact else value.startswith(prefix))):
+            return value
+        time.sleep(0.5)
+    return None
 
 
 def read_log_lines():

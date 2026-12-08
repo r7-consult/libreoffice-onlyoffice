@@ -14,7 +14,12 @@
 #include <osl/mutex.hxx>
 #include <rtl/ustring.hxx>
 
+#include <cstdint>
 #include <string>
+#if defined(__linux__)
+#include <mutex>
+struct _GSource;
+#endif
 
 namespace pluginhost
 {
@@ -33,6 +38,8 @@ public:
                 const css::uno::Reference<css::awt::XWindow>& xParentWindow,
                 const css::uno::Reference<css::frame::XFrame>& xFrame,
                 const OUString& resourceURL);
+    // Called once by the factory, with a strong UNO reference already held.
+    void startAttach();
 
     // XUIElement
     css::uno::Reference<css::frame::XFrame> SAL_CALL getFrame() override;
@@ -57,6 +64,11 @@ private:
     // Creation is deferred until the document has finished initialising: the first WebKit page load
     // inside LibreOffice's document-load stack aborts the web process (see docs/REVIEW_2026-12-01.md).
     void finishAttach();
+    void attachReadyPanel();
+    void disposePanel();
+    // On Linux all three attach triggers request a locked VCL callback.
+    void finishAttachOnMainThread();
+    void postFinishAttach();
 
     css::uno::Reference<css::uno::XComponentContext> m_xContext;
     css::uno::Reference<css::awt::XWindow> m_xWindow;
@@ -65,16 +77,25 @@ private:
     css::uno::Reference<css::awt::XWindowListener> m_xResizeListener;
     std::string m_pluginId;
     std::string m_sessionKey;
+    std::uint64_t m_attachmentId = 0;
     css::uno::Reference<css::awt::XWindow> m_xChild;
     css::uno::Reference<css::document::XDocumentEventListener> m_xDefer;
     sal_Int32 m_childWidth = 0;
     sal_Int32 m_childHeight = 0;
-    unsigned long m_fallbackId = 0;
-    DeferListener* m_deferRaw = nullptr;
     bool m_attached = false;
     bool m_attaching = false;
+    bool m_disposed = false;
     friend class DeferListener;
 #if defined(__linux__)
+    friend class LockedAttachCallback;
+    friend class DisposeAttachListener;
+    void deliverLockedAttach();
+    void attachWithPeerLock();
+    // Protect scheduling and the attach/dispose handoff; never call UNO while holding this.
+    std::mutex m_dispatchMutex;
+    bool m_attachRequested = false;
+    _GSource* m_fallbackSource = nullptr;
+    _GSource* m_uiSource = nullptr;
     static int onDeferFallback(void* data);
 #endif
 };

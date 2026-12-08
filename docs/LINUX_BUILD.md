@@ -1,12 +1,6 @@
 # Linux build: first compile and first run
 
-Status: **PARTIALLY RUN.** QuickJS/UNO preparation, the Linux CMake/Ninja build, and the standalone POSIX path
-smoke test have been measured on this Linux host. OXT installation is measured; sidebar embedding and live
-browser stages remain unverified.
-
-The measured Linux build compiles `src/webhost_linux.cxx` as the backend. The separate
-The old WebKitGTK draft `src/webhost_linux_webkitgtk.cxx` was removed (R12) and is not part of the CMake
-source list.
+To **run the prebuilt OXT**, follow the [Calc quick start](../README.md#status); no LibreOffice or extension build is needed. The instructions below are for compiling the extension. The measured Linux build uses `src/webhost_linux.cxx`. [RESULTS](RESULTS.md) records the live tests and the GTK3 docking limitation.
 
 Scope: Linux only (decision 8 in `docs/DECISION_LOG.md`), x86_64 first. aarch64 is accepted by the pack script but
 nobody has thought about it further.
@@ -37,9 +31,9 @@ nobody has thought about it further.
 | LibreOffice SDK and headers | `libreoffice-dev`, `libreoffice-dev-common` | same version as the office you will run |
 | Office program folder (types, unopkg) | `libreoffice-core`, `libreoffice-common` | same |
 | GTK 3 | `libgtk-3-dev` | pkg-config module `gtk+-3.0` |
-| WebKitGTK, libsoup 3 flavour | `libwebkit2gtk-4.1-dev` | pkg-config module `webkit2gtk-4.1` |
+| WebKitGTK, libsoup 3 flavour | `libwebkit2gtk-4.1-dev` | `webkit2gtk-4.1` ≥ 2.40 (Settings uses the main-frame response check); tested with 2.50.6 |
 | X11 headers (`gdk/gdkx.h`, `gtk/gtkx.h`) | `libx11-dev` | any |
-| Tools | `python3`, `zip`, `unzip`, `curl`, `git` | any |
+| Tools | `python3`, `zip`, `unzip`, `readelf` (binutils), `curl`, `git` | any |
 | Python UNO bridge (`tests/run_member.py`, `tests/pilot_python_uno.py`) | `python3-uno` | same version as the office; `import uno` must work |
 | Node.js | `nodejs` | the tests use plain CommonJS; Node 16 or newer is a safe guess, jammy's Node 12 is untested |
 
@@ -47,7 +41,7 @@ nobody has thought about it further.
 sudo apt-get update
 sudo apt-get install build-essential cmake ninja-build pkg-config \
     libreoffice-dev libreoffice-dev-common libreoffice-core libreoffice-common \
-    libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev python3 python3-uno nodejs zip unzip curl git
+    libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev python3 python3-uno nodejs zip unzip binutils curl git
 ```
 
 To run the extension you also need an office with Writer and Calc and, for the embedding question above, a Qt VCL
@@ -92,16 +86,19 @@ or `.so` suffix (`cppuhelper/source/shlib.cxx`).
 ```
 bash scripts/install-linux.sh --profile "$HOME/pluginhost-profile"    # unopkg add --force
 export PLUGINHOST_LOG="$HOME/pluginhost.log"
-soffice -env:UserInstallation=file://$HOME/pluginhost-profile --norestore --writer
+profile_uri=$(python3 scripts/profile-uri.py "$HOME/pluginhost-profile") || exit 1
+soffice "-env:UserInstallation=$profile_uri" --norestore --writer
 ```
 
 - Close every office that uses the same profile before `install-linux.sh` or `uninstall-linux.sh`.
 - `bash scripts/uninstall-linux.sh --profile "$HOME/pluginhost-profile"` removes the extension (identifier `org.example.pluginhost`).
 - Plugin folder: `$XDG_DATA_HOME/PluginHost/plugins`, else `~/.local/share/PluginHost/plugins` (`src/paths.cxx`).
   Folder names must be DNS labels (`a-z`, `0-9`, `-`); others, and symlinked folders, are skipped with a log line.
-- **Test builds only** (`PH_TEST_HOOKS=ON`): `PLUGINHOST_PLUGINS_DIR` (plugin folder), `PLUGINHOST_PLUGIN` (which
-  plugin the panel shows), `PLUGINHOST_TEST_MODE`, `PLUGINHOST_API_DIR`, `PLUGINHOST_TEST_SERVICE`. A release build
-  ignores them; `PLUGINHOST_LOG` works in both.
+- **Ungated (release and test builds):** `PLUGINHOST_PLUGIN` (which plugin the panel shows, by folder name) and
+  `PLUGINHOST_PLUGINS_DIR` (plugin folder) are plain `getenv` reads (`src/plugin_panel.cxx`, `src/paths.cxx`), so a
+  release build honours them. This is what lets the live bad-resource gate (`tests/test_stage10b.py`) drive a specific
+  fixture on a release build with no `PH_TEST_HOOKS`. `PLUGINHOST_LOG` also works in both.
+- **Test builds only** (`PH_TEST_HOOKS=ON`): `PLUGINHOST_TEST_MODE`, `PLUGINHOST_API_DIR`, `PLUGINHOST_TEST_SERVICE`.
 - Open the sidebar deck "Plugin Host". Look in `$PLUGINHOST_LOG` for lines in the form `area|event|detail`:
   `panel|created`, `webhost|created`, or `webhost|error|...`.
 - To try the Qt plugin: `SAL_USE_VCLPLUGIN=kf5 soffice ...` (or `qt5`), under an X11 or XWayland session
@@ -115,8 +112,8 @@ bash scripts/run_stage_tests.sh
 ```
 
 It runs every `tests/test_*.js` with `node`, `py_compile` on `tests/*.py` and `scripts/*.py`, and
-`tests/check_xml.py`. `test_allowlist.js` and the schema part of `check_xml.py` print SKIPPED unless `LO_SRC` points
-to a LibreOffice source tree. Single tests: `node tests/test_runtime.js`.
+`tests/check_xml.py`. The schema part of `check_xml.py` prints SKIPPED unless `LO_SRC` points to a LibreOffice source
+tree. Single tests: `node tests/test_runtime.js`.
 
 The stage tests `tests/test_stage1.py` to `test_stage7.py` are **not** run by this script. They start a real office
 and were written for Windows. What a Linux port needs:

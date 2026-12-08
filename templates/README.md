@@ -1,8 +1,15 @@
 # Templates (F7)
 
+> **Status: historical / not wired into any gate (2026-12-03).** No card directory exists and no build, test or CI
+> step consumes the card-factory output. `scripts/new_card.py` and `scripts/check_card.py` are kept for reference and
+> for a future, explicitly-approved factory; they are **not** part of the active Linux queue. Do not treat a card
+> check as evidence that a member works. Author classes by hand with plain tests until a factory pilot is approved
+> with measured numbers (`docs/review/review_architecture.md` section 4.2).
+
 Used by `scripts/new_card.py` to create member stubs, tests and cards. Haiku never edits these files.
 
-**Contract** (implemented in `extension/js/bridge.js`, tested by `tests/test_bridge.js`; the native side is F3 C++, not yet built):
+**Contract** (historical: the generic `bridge.js`/`test_bridge.js`/F3 native bridge this described were removed
+2026-12-04 as dead surface, never compiled or loaded; kept here only to describe the abandoned card contract):
 
 - Every `Api*` class file receives a `bridge` object as a closure argument, never a global. `createBridge(native,
   policy, rootHandle)` returns it frozen; the native primitive stays inside the closure.

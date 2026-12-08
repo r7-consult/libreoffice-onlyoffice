@@ -45,11 +45,11 @@ void runGuarded(const std::function<void()>& fn)
     }
 }
 
-// Main-thread serial executor. s_running and s_pending are touched on the main thread only.
+// Reentrancy queue; assumes serialized access, not enforced thread affinity.
 bool s_running = false;
 std::deque<std::function<void()>> s_pending;
 
-// Main thread id, recorded when the first task runs there.
+// Identity of the first callback thread, which can be a worker on GTK3.
 std::mutex s_idMutex;
 bool s_idKnown = false;
 std::thread::id s_mainId;
@@ -62,12 +62,6 @@ void noteMainThread()
         s_idKnown = true;
         s_mainId = std::this_thread::get_id();
     }
-}
-
-bool onMainThread()
-{
-    std::lock_guard<std::mutex> lock(s_idMutex);
-    return s_idKnown && s_mainId == std::this_thread::get_id();
 }
 
 // A task may spin a nested event loop (progress bar, modal dialog) that runs the next posted task inside it.
@@ -132,6 +126,12 @@ css::uno::Reference<css::awt::XRequestCallback> requestCallback()
     }
     return cached;
 }
+}
+
+bool onMainThread()
+{
+    std::lock_guard<std::mutex> lock(s_idMutex);
+    return s_idKnown && s_mainId == std::this_thread::get_id();
 }
 
 void postToMainThread(std::function<void()> fn)

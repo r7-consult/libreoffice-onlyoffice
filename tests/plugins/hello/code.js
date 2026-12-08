@@ -44,13 +44,45 @@
         report("cmd_fill_error", String(err && err.message));
       });
 
-      // Stage 5b: infinite loop must be stopped by the watchdog (Promise form to see the error text).
+      // Stage 5b: verify a bulk write before the watchdog interrupts the command.
       Asc.plugin.callCommand(function () {
+        var target = Api.GetActiveSheet().GetRange("Z103:AA104");
+        var sentinel = [["timeout top left", -102], [-201, "timeout bottom right"]];
+        target.SetValue(sentinel);
+        if (JSON.stringify(target.GetValue()) !== JSON.stringify(sentinel)) {
+          throw new Error("timeout bulk sentinel readback mismatch");
+        }
         while (true) {}
       }).then(function () {
         report("cmd_timeout", "unexpected success");
       }, function (err) {
         report("cmd_timeout", String(err && err.message));
+      });
+
+      // Stage 5c: read the live Calc selection after the watchdog rolls back the bulk write.
+      Asc.plugin.callCommand(function () {
+        return Api.GetActiveSheet().GetSelection().GetValue();
+      }, false, false).then(function (res) {
+        report("cmd_selection", res);
+      }, function (err) {
+        report("cmd_selection_error", String(err && err.message));
+      });
+
+      // The marketplace plugin catches errors. Its first cell must not be left half-written.
+      Asc.plugin.callCommand(function () {
+        try {
+          var i = 0;
+          Api.GetActiveSheet().GetRange("Z103:AA103").ForEach(function (cell) {
+            if (++i === 2) throw new Error("stop after first write");
+            cell.Clear();
+            cell.SetNumberFormat("yyyy-mm-dd");
+            cell.SetValue(46358);
+          });
+        } catch (e) { return false; }
+      }, false, false).then(function () {
+        report("cmd_rollback", "unexpected success");
+      }, function (err) {
+        report("cmd_rollback", String(err && err.message));
       });
     }
 

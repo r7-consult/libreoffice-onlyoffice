@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000066}",
+  "name": "Calc GetRangeByNumber + close script (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiWorksheet.GetRangeByNumber (0-based) writes the exact addressed cells, and that Asc.plugin.executeCommand('close', script) runs the script before closing"
+    }
+  ]
+}

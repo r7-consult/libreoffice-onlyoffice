@@ -1,6 +1,6 @@
 #include "context_menu.hxx"
 
-#include "bridge_native.hxx" // utf8ToOUString (SDK-safe std::string -> OUString)
+#include "utf8.hxx" // utf8ToOUString (SDK-safe std::string -> OUString)
 #include "log.hxx"
 #include "host_service.hxx"
 

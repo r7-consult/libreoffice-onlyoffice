@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000020}",
+  "name": "Writer character-property read (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiParagraph.GetElementsCount/GetElement and the live GetTextPr read report the document's character properties without editing it"
+    }
+  ]
+}

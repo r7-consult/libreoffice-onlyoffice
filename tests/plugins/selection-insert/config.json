@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000058}",
+  "name": "Writer InsertContent over a live selection (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves multi-segment InsertContent replaces a non-collapsed Writer selection in order (no interleaving)"
+    }
+  ]
+}

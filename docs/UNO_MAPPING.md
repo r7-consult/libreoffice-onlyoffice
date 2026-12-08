@@ -1,11 +1,16 @@
-# UNO mapping for the Api shim (first ten methods)
+# UNO mapping for the Api shim (historical generic-bridge proposal — REMOVED)
 
-Nothing in this table has been executed.
+> **REMOVED 2026-12-04.** The generic bridge this file mapped (`src/bridge_native.cxx`, `src/bridge_convert.cxx`,
+> `extension/js/bridge.js`, `extension/js/bridge_allowlist.json`) was dead surface: none of it was compiled into
+> `PH_SOURCES` or loaded by the engine, which evaluates only `api_shim.js`. The file is kept as a historical record
+> of that abandoned proposal. The **live** plugin API path is `extension/js/api_shim.js` → `__ph_call` →
+> `src/api_bridge.cxx`; the measured contract lives in [API_COVERAGE.csv](API_COVERAGE.csv),
+> [ADR-003](adr/ADR-003-mapped-limited-rules.md) and [RESULTS.md](RESULTS.md). Do not treat the table below as the
+> current mapping.
 
-Each row maps one public `Api` method of `extension/js/api_shim.js` to the UNO calls the generic bridge makes.
-Interface names are the **declaring** interface of the method, because `bridge_native.cxx` matches methods by
-declaring class. The file `extension/js/bridge_allowlist.json` is built from this table. `tests/test_allowlist.js`
-checks every entry against the IDL files in the LibreOffice tree (`LO_SRC`, default `C:\Oracle\lo`).
+The table and its status column describe the **historical generic-bridge proposal**, not the running Linux shim. In the prototype, `extension/js/api_shim.js` routes range reads and writes through `__ph_call` to `src/api_bridge.cxx`. A 10,000-cell write with typed Undo and a dirty-formula read with explicit recalculation have been exercised in prebuilt Calc; see [measured results](RESULTS.md). Those tests do not qualify the generic bridge.
+
+Each row maps one public `Api` method to the proposed UNO call chain.
 
 | Shim method | Bridge call chain (handle in, handle out) | Kind | Status |
 |---|---|---|---|
@@ -56,16 +61,23 @@ Evidence: `sdkjs/cell/apiBuilder.js` (`ApiRange.prototype.GetValue`, `SetValue`)
   purpose for the pilot: a string is stored as text, not parsed (`"1"` stays text, ONLYOFFICE makes a number); a
   scalar fills the whole range (as ONLYOFFICE; the native op `calc.setRange` gets `expand = true`); a 1-D array is one
   row; a 2-D array is written from the top-left cell and cut to the range (ONLYOFFICE fills missing cells with `#N/A`,
-  the shim leaves them alone); `null` and `undefined` clear the cell (ONLYOFFICE writes `#N/A`); a boolean or other type is
-  refused with a TypeError (ONLYOFFICE writes a TRUE/FALSE cell; `setDataArray` cannot). SetValue returns `true`.
+  the shim leaves them alone). When row widths differ **after clipping**, the host edits only the supplied
+  cells (empty rows are skipped); more than 256 supplied in-range cells is refused before editing. Equal clipped
+  widths and scalar fills do not have this 256-cell cap. All three shapes preflight the supplied cells before
+  writing numbers with `XCell.setValue` and literal text with `XTextRange.setString` in the command's native Undo
+  context. The Linux write path does not use `setDataArray` or custom Undo callbacks. See the
+  [formatter controls](RESULTS.md#calc-chinese-formatter-toolbar-and-undo) and [ragged limits](RESULTS.md#calc-bounded-ragged-writes-and-date-picker-selection-limits).
+  `null` and `undefined` clear the cell (ONLYOFFICE writes `#N/A`); a boolean or other type is
+  refused with a TypeError (this value path does not implement boolean writes). SetValue returns `true`.
 - **Size caps.** `calc.getRange` and `calc.setRange` read the range address first (`XCellRangeAddressable`) and refuse
-  more than 1,000,000 cells. In the bridge path `BridgeSession::toJson` throws when a result passes 64 MB of JSON.
+  more than 1,000,000 cells. (The removed generic bridge had a separate 64 MB `BridgeSession::toJson` cap; it is
+  historical and irrelevant to the live shim path.)
 
-## What is still missing
+## Historical open questions for the generic bridge (all moot: the bridge was removed 2026-12-04)
 
-- Sequence support is in `bridge_convert.cxx` (same calls as the Basic bridge), but it is not compiled. The build
-  machine must confirm `getDataArray` and `setDataArray` on a real sheet.
-- A null receiver in `call` means the session root (`rootObject()` in `src/bridge_native.cxx`). Not compiled.
-- Each `ApiDocument.GetElement` call makes a loop of bridge calls. Measure this before it is accepted (budget in
-  `PLAN_FULL_API.md` section 2.3).
-- The engine creates `Asc.bridge` for each command (`installBridge` in `src/command_engine.cxx`). `Api` still runs through `api_shim.js`. Not compiled.
+- Sequence support was in `bridge_convert.cxx` (same calls as the Basic bridge), never compiled. The build
+  machine never confirmed `getDataArray` and `setDataArray` on a real sheet through this path (moot after removal).
+- A null receiver in `call` meant the session root (`rootObject()` in `src/bridge_native.cxx`). Never compiled.
+- Each `ApiDocument.GetElement` call would have made a loop of bridge calls. Never measured; moot after removal.
+- The engine created `Asc.bridge` for each command (`installBridge` in `src/command_engine.cxx`). `Api` always ran through
+  `api_shim.js`. Never compiled.

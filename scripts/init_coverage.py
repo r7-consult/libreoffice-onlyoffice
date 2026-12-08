@@ -13,7 +13,9 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 INVENTORY = os.path.join(ROOT, "docs", "API_INVENTORY.csv")
 COVERAGE = os.path.join(ROOT, "docs", "API_COVERAGE.csv")
-COLUMNS = ["id", "kind", "member", "editors", "state", "mlr", "card", "test"]
+# `class` is last so the 8 existing columns keep their positions (stable ids/columns). A new row is TODO,
+# so class defaults to `*` (no claim); tests/check_coverage.py requires a concrete class on DONE rows.
+COLUMNS = ["id", "kind", "member", "editors", "state", "mlr", "card", "test", "class"]
 
 
 def main():
@@ -23,10 +25,12 @@ def main():
     with open(INVENTORY, newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     with open(COVERAGE, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
+        # `lineterminator="\n"` keeps the file LF-only, matching .gitattributes `*.csv text eol=lf`
+        # and the committed table; the csv module's default "\r\n" would rewrite every line.
+        w = csv.writer(fh, lineterminator="\n")
         w.writerow(COLUMNS)
         for r in rows:
-            w.writerow([r["id"], r["kind"], r["member"], r["editors"], "TODO", "", "", ""])
+            w.writerow([r["id"], r["kind"], r["member"], r["editors"], "TODO", "", "", "", "*"])
     print(f"wrote {len(rows)} rows to docs/API_COVERAGE.csv (all TODO)")
     return 0
 

@@ -13,6 +13,11 @@ dist/
 logs/
 profile-A/
 profile-B/
+# Stray artifacts from manual live runs in the repo root (screenshots, live logs).
+.calc_mask.png
+.calc_right_v.png
+pluginhost-live.log
+run-calc.err
 
 # Local secrets and editor state
 .claude/settings.local.json
@@ -21,3 +26,4 @@ profile-B/
 
 # Python bytecode
 __pycache__/
+.ontoindex

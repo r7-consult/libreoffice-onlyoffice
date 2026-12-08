@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000026}",
+  "name": "Writer paragraph selection (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Select paragraph 1, prove the current paragraph follows it, then append PASSED to the last paragraph"
+    }
+  ]
+}

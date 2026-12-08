@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000022}",
+  "name": "Writer paragraph element removal (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiParagraph.RemoveAllElements()/RemoveElement(nPos) empty the real Writer paragraph and let the caller rebuild it, as textcleaner/zotero do"
+    }
+  ]
+}

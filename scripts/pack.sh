@@ -17,6 +17,8 @@
 # Settings (environment variables, all optional):
 #   PH_BUILD_DIR   CMake build folder. Default: <repo>/build
 #   PH_LIB         path of the built library. Default: searched in the build folder (see build.sh)
+#   PH_DIST_DIR    output folder for the .oxt. Default: <repo>/dist. Set to a private path for
+#                  candidate builds so the canonical artifact is not recreated.
 #   PH_PLATFORM    platform string. Default from uname -m: linux_x86_64 or linux_aarch64
 #                  (both are accepted by desktop/source/deployment/misc/dp_platform.cxx)
 set -euo pipefail
@@ -31,9 +33,13 @@ run_to() { local out="$1"; shift; printf '+'; printf ' %q' "$@"; printf ' > %q\n
 need_tool() { command -v "$1" >/dev/null 2>&1 || die "required tool not found: $1 (${2:-install it with your package manager})"; }
 
 BUILD_DIR="${PH_BUILD_DIR:-${ROOT}/build}"
+[[ "${BUILD_DIR}" = /* ]] || BUILD_DIR="${PWD}/${BUILD_DIR}"
 EXT_DIR="${ROOT}/extension"
 STAGE="${BUILD_DIR}/oxt"
-DIST_DIR="${ROOT}/dist"
+# Candidate builds go to a private directory so the canonical dist/ artifact is never transiently
+# overwritten during development. Promotion into dist/ is a
+# separate, explicit step. Defaults to the tracked dist/ for releases.
+DIST_DIR="${PH_DIST_DIR:-${ROOT}/dist}"
 
 need_tool zip "apt-get install zip"
 need_tool sed
@@ -133,15 +139,29 @@ if grep -q 'UPDATED_SUPPORTED_PLATFORM' "${STAGE}/description.xml"; then
 fi
 [ -f "${STAGE}/${LIB_NAME}" ] || die "library missing in staging folder"
 
+# Office provides UNO and the system provides WebKitGTK. Reject stale or external
+# PH_LIB builds carrying loader search paths before replacing any existing OXT.
+need_tool readelf "apt-get install binutils"
+dynamic_tags=$(LC_ALL=C readelf -dW "${STAGE}/${LIB_NAME}") || die "cannot inspect ${LIB_NAME}"
+if grep -Eq '\((RPATH|RUNPATH)\)' <<<"${dynamic_tags}"; then
+    die "${LIB_NAME} contains an ELF RPATH or RUNPATH; rebuild with scripts/build.sh"
+fi
+grep -Eq '^[[:space:]]*0x0+[[:space:]]+\(NULL\)' <<<"${dynamic_tags}" \
+    || die "${LIB_NAME} has no ELF dynamic table"
+
 # --- zip ----------------------------------------------------------------------
-run rm -f "${OUT}"
+# Keep the previous package until zip succeeds, including when the disk fills.
+archive_dir=$(mktemp -d -- "${DIST_DIR}/.pack.XXXXXXXX")
+trap 'rm -rf -- "${archive_dir}"' EXIT
+archive="$(cd "${archive_dir}" && pwd)/pluginhost.oxt"
 # File list relative to the staging folder, sorted, so the archive has the files at its root.
 (
     cd "${STAGE}"
     find . -type f | sed -e 's|^\./||' | LC_ALL=C sort > "${BUILD_DIR}/oxt-files.txt"
-    printf '+ zip -X %q -@ < %q\n' "${OUT}" "${BUILD_DIR}/oxt-files.txt"
-    zip -X "${OUT}" -@ < "${BUILD_DIR}/oxt-files.txt"
+    printf '+ zip -X %q -@ < %q\n' "${archive}" "${BUILD_DIR}/oxt-files.txt"
+    zip -X "${archive}" -@ < "${BUILD_DIR}/oxt-files.txt"
 )
+run mv -fT -- "${archive}" "${OUT}"
 
 echo
 echo "Files added to ${OUT}:"

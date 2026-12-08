@@ -8,8 +8,9 @@ UNOPKG="${UNOPKG:-unopkg}"
 if [ -n "$TEST_UNOPKG" ]; then
   UNOPKG="$TEST_UNOPKG"
 fi
-if [ -z "$PROFILE" ]; then PROFILE="$(mktemp -d)"; CLEANUP=1; else mkdir -p "$PROFILE"; CLEANUP=0; fi
-PROFILE_URL="file://$(cd "$PROFILE" && pwd)"; trap '[ "$CLEANUP" -eq 1 ] && rm -rf "$PROFILE"' EXIT
+if [ -z "$PROFILE" ]; then PROFILE="$(mktemp -d)"; CLEANUP=1; else mkdir -p -- "$PROFILE"; CLEANUP=0; fi
+trap '[ "$CLEANUP" -eq 1 ] && rm -rf -- "$PROFILE"' EXIT
+PROFILE_URL="$(python3 "$ROOT/scripts/profile-uri.py" "$PROFILE")"
 MIN_LO_MAJOR=7; MIN_LO_MINOR=6
 LIBREOFFICE_BIN="${LIBREOFFICE:-soffice}"
 if [ -n "$TEST_UNOPKG" ]; then
