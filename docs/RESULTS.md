@@ -4829,6 +4829,15 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   `SystemWindow::SetMenuBar` ← `framework::Desktop::loadComponentFromURL`. **No host frame is on the
   stack**. This matches the recorded `thirdchecked-uno` hang and the item-14 ownership map; the run
   was stopped by the watcher after the capture (`/opt/d3/tmp/hang/stacks-run9.txt`, 47 threads).
+- **The hang and the abort are the same event on one thread.** In a later 30-trial run, trial 25 hung
+  at `document open begin mode=uno kind=writer`; by the time `gdb` attached, the process had already
+  aborted (`Unable to attach: program terminated with signal SIGABRT`). A fresh minidump was written
+  within 5 s and the office died: `bd9bb7cf-c5b3-4d9a-25a5cb91-e43d5535.dmp` (1,476,488 bytes,
+  SHA-256 `51e4d89ab892802bea34b5c53035e5ffc4080a886fc3afe6c5b2cfc2a5118df7`). The exception stream
+  records `EXCEPTION_SIGIOT` on thread `0x31ce77`; its RIP is in libc `abort`, and its stack contains
+  `gtk_clipboard_wait_for_contents` / `gtk_clipboard_wait_for_targets` plus JavaScriptCore
+  `WTF::RunLoop::isCurrent()`. So the nested GTK clipboard loop on the UNO worker and the recorded
+  JSC abort are one sequence, not two separate failures.
 - **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): one run,
   **PASS**, office exit 0, **no dump**. The `SwFEShell::GetObjCntTypeOfSelection` fault did not recur.
 
