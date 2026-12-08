@@ -4838,8 +4838,11 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   `gtk_clipboard_wait_for_contents` / `gtk_clipboard_wait_for_targets` plus JavaScriptCore
   `WTF::RunLoop::isCurrent()`. So the nested GTK clipboard loop on the UNO worker and the recorded
   JSC abort are one sequence, not two separate failures.
-- **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): six runs,
-  all **PASS**, office exit 0, **no dump**. The `SwFEShell::GetObjCntTypeOfSelection` fault did not recur.
+- **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): seven runs,
+  all **PASS**, office exit 0, **no dump**. Six were plain; the seventh kept a live X11 clipboard owner
+  (`xclip`) for the whole run (the wrapper's 143 came from its own `pkill -f` matching its shell, after
+  the test had printed PASS). The `SwFEShell::GetObjCntTypeOfSelection` fault did not recur under
+  either condition.
 
 The recorded failures were intermittent (2/6 and 1/6 for the open, one shutdown fault), so six clean-ish
 trials and one shutdown run do not close item 102. They also give no new stack to attribute. Keep the
