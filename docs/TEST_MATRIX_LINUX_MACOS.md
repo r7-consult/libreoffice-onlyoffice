@@ -45,5 +45,5 @@ For the IPC row, omit `--case` (single-case diagnostic) and `--open=uno` (remote
 
 ## Outside these passes
 
-- **Sidebar docking: FAIL on the probed seam.** On 25.2.3.2 neither GTK3/X11 nor GTK3/XWayland exposed the required child XID. A GTK3/X11 probe on 24.2.7.2 and a kf5/Qt5 probe under Xvfb also returned `a-no-handle` (Xvfb is not a real KDE session, so Qt/KDE is unqualified). This [embedding probe](SPIKE_EMBEDDING.md) is not an XWayland action pass.
+- **Sidebar docking: FAIL on the probed seam.** On 25.2.3.2 neither GTK3/X11 nor GTK3/XWayland exposed the required child XID. A GTK3/X11 probe on 24.2.7.2 and kf5/Qt5 probes under Xvfb and on the real X11 display `localhost:10.0` also returned `a-no-handle` (neither is a KDE session, so Qt/KDE is unqualified). This [embedding probe](SPIKE_EMBEDDING.md) is not an XWayland action pass.
 - **Not qualified here:** undocked XWayland plugin actions, GTK4, native Wayland and Qt/KDE. Windows and macOS are outside the [active Linux plan](PLAN_NEXT.md).
