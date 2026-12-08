@@ -4837,13 +4837,15 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   records `EXCEPTION_SIGIOT` on thread `0x31ce77`; its RIP is in libc `abort`, and its stack contains
   `gtk_clipboard_wait_for_contents` / `gtk_clipboard_wait_for_targets` plus JavaScriptCore
   `WTF::RunLoop::isCurrent()`. So the nested GTK clipboard loop on the UNO worker and the recorded
-  JSC abort are one sequence, not two separate failures. A second, independent dump from a Calc open
+  JSC abort are one sequence, not two separate failures. Two more independent dumps from Calc opens
   (`975a169a-9469-44cf-7f749cb6-77365b46.dmp`, SHA-256
-  `91575303dee9e1cdac61403056ee9d2ec3f8299ab99415cd1e1297ed4d3ae016`) has the same crashing-thread
-  module sequence and identical top frames: libc `pthread_kill` → `abort` → JSC `+0x18f6180` →
-  gobject → WebKit `+0x71746f`, `+0x831680`, `+0xd4982e`, `+0xdcfc97`, `+0x830ac8` → glib → GTK
-  clipboard. The two dumps diverge only below that, in the document module (`libswlo` for Writer vs
-  `libsclo` for Calc).
+  `91575303dee9e1cdac61403056ee9d2ec3f8299ab99415cd1e1297ed4d3ae016`; and
+  `e3939d87-3ea7-4266-311c3089-a0370d1f.dmp`, SHA-256
+  `2031c28362d4c172d6f8ee6934dc1a81760dd02fab36040722eb97622c376943`) have the same
+  crashing-thread module sequence and identical top frames: libc `pthread_kill` → `abort` → JSC
+  `+0x18f6180` → gobject → WebKit `+0x71746f`, `+0x831680`, `+0xd4982e`, `+0xdcfc97`, `+0x830ac8`
+  → glib → GTK clipboard. All three dumps diverge only below that, in the document module
+  (`libswlo` for Writer vs `libsclo` for Calc).
 - **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): seven runs,
   all **PASS**, office exit 0, **no dump**. Six were plain; the seventh kept a live X11 clipboard owner
   (`xclip`) for the whole run (the wrapper's 143 came from its own `pkill -f` matching its shell, after
