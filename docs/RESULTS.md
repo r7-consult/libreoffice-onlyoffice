@@ -4818,7 +4818,11 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   `get-selected-text`): six trials, **5 PASS and 1 FAIL**, **0 crashes and 0 dumps**. The failure
   (`ph-102a-run2.log`) was a panel handshake race: the test found a stale
   `command|ok|get-selected-text` line instead of a fresh handshake, the office exited 0 and wrote no
-  dump. It is not the recorded SIGABRT on `cppu_threadpool`.
+  dump. It is not the recorded SIGABRT on `cppu_threadpool`. Ten further trials gave 8 PASS and
+  2 timeouts (rc=124) whose last line was `document open begin mode=uno kind=calc`; both hung inside
+  the remote-UNO open (consistent with the recorded clipboard-wait hang) and were killed by the outer
+  timeout with no dump. Across sixteen trials: 13 PASS, 2 open hangs, 1 handshake race, and
+  **no SIGABRT or dump**.
 - **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): one run,
   **PASS**, office exit 0, **no dump**. The `SwFEShell::GetObjCntTypeOfSelection` fault did not recur.
 

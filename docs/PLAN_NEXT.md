@@ -1430,9 +1430,9 @@
       Original clipboard state unknown. The same-title functional gate now records pre-close
       selection and clipboard owners; it passed on 25.8.7.3. On recurrence, correlate that
       snapshot with the shutdown stack before changing Writer teardown.
-    Recheck 2026-12-08 on 25.8.7.3 with the current OXT: six remote-UNO opens gave 5 PASS and one
-    handshake race (no dump), and one Writer shutdown case passed with no dump. Neither crash
-    reproduced; the item stays open for the next recurrence.
+    Recheck 2026-12-08 on 25.8.7.3 with the current OXT: sixteen remote-UNO opens gave 13 PASS,
+    2 hangs inside the open (no dump) and one handshake race; one Writer shutdown case passed with
+    no dump. Neither recorded crash reproduced; the item stays open for the next recurrence.
     [Stacks and failed runs](RESULTS.md#writer-smart-replacement-on-linux),
     [recheck](RESULTS.md#linux-runtime-bring-up-on-libreoffice-2427-2026-12-08).
 
