@@ -39,10 +39,12 @@ Measured result from the available Linux environment:
 |---|---|---|---|---|---|
 | gtk3 / X11 via Xvfb | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; relocated LibreOffice 25.2.3.2 returned `child XID none`. |
 | gtk3 / X11 via Xvfb | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; LibreOffice 24.2.7.2 returned `a-no-handle` (`parent` and `child` XID none). |
+| kf5 / X11 via Xvfb | no | not applicable | not run | not run | `libvclplug_kf5lo` + `libvclplug_qt5lo`; LibreOffice 24.2.7.2 returned `a-no-handle`. Xvfb is not a real KDE session, so the Qt path is still unqualified. |
 | gtk3 / XWayland | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; relocated LibreOffice 25.2.3.2 returned `child XID none`. |
 
-The `kf5`/`qt5` front ends were not installed, so the Qt/KDE path remains unmeasured. Native Wayland and
-GTK4 are also unmeasured. These runs do not settle the general embedding decision, but they independently
+The `kf5`/`qt5` front ends were installed on 2026-12-08 and probed once under Xvfb, which returned
+`a-no-handle`; that is not a real KDE session, so the Qt/KDE path remains unqualified rather than
+measured as working. Native Wayland and GTK4 are also unmeasured. These runs do not settle the general embedding decision, but they independently
 show that the current `systemchildwindow` handle path does not provide an XID in the tested GTK3 sessions.
 The compiled host therefore uses an undocked window for that measured case. It is not clipped to the
 sidebar. The probe classifies handles as `a-no-handle`, `b-integer`, or `c-systemdependentxwindow` and
