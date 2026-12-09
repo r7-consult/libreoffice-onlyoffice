@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000016}",
+  "name": "Writer selection text properties (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiDocument.GetRangeBySelect + ApiRange.SetTextPr format the existing Writer selection in place as one Undo action"
+    }
+  ]
+}

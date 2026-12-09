@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000063}",
+  "name": "Writer multi-paragraph ReplaceTextSmart (slice 63 fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Reads a multi-paragraph Writer selection (GetSelectedText, ParaSeparator \\r) then writes it back with ReplaceTextSmart, like the pinned Serbian Text Converter"
+    }
+  ]
+}

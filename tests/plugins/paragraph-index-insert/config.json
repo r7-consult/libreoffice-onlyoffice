@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000019}",
+  "name": "Writer paragraph index insert (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiParagraph.AddElement(run, nPos) inserts before the child at a live paragraph index (upstream Add_ToContent), not just at the paragraph end"
+    }
+  ]
+}

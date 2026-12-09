@@ -1,0 +1,18 @@
+{
+  "guid": "asc.{5B0D9E21-0000-4000-8000-00000000004A}",
+  "name": "Init data none fixture (differential control)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": [
+    "document.read",
+    "document.edit"
+  ],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Differential control for MLR-63: identical to init-data-text but initDataType=none, so the handshake must send \"\" and the fixture must write \"zero\".",
+      "initDataType": "none"
+    }
+  ]
+}

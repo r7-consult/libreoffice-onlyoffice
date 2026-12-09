@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000025}",
+  "name": "Calc GetAddress (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves Api.GetSelection and ApiRange.GetAddress/Address over calc.rangeBounds on the real Calc sheet"
+    }
+  ]
+}

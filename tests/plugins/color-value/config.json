@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000051}",
+  "name": "Writer colour value object (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Build ApiColor values, apply one through ApiTextPr.SetColor, read it back with GetColor, and append PASSED"
+    }
+  ]
+}

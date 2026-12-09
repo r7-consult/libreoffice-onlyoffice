@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000052}",
+  "name": "Writer search color fixture (Format>Color all shape)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiDocument.Search('Alpha', false) returns live hit ranges and SetColor colours EVERY hit in place (example_search_and_change_text_background_color Format>Color all)"
+    }
+  ]
+}

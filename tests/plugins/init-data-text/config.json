@@ -1,0 +1,15 @@
+{
+  "guid": "asc.{5B0D9E21-0000-4000-8000-000000000049}",
+  "name": "Init data text fixture (num2word shape)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves the handshake delivers the selected text for initDataType=text (num2word: init(text) then write words)",
+      "initDataType": "text"
+    }
+  ]
+}

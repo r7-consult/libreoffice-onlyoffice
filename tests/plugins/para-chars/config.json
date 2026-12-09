@@ -1,0 +1,14 @@
+{
+  "guid": "asc.{7C1A2E4B-0000-4000-8000-000000000052}",
+  "name": "Writer ApiParagraph paragraph-wide character properties (test fixture)",
+  "version": "0.1.0",
+  "isVisual": true,
+  "isSystem": false,
+  "hostPermissions": ["document.read", "document.edit"],
+  "variations": [
+    {
+      "url": "index.html",
+      "description": "Proves ApiParagraph SetBold/SetItalic/SetFontSize/SetFontFamily/SetColor/SetUnderline/SetStrikeout/SetDoubleStrikeout/SetCaps/SetSmallCaps/SetSpacing format every run and the mark of a live Writer paragraph and read back through GetTextPr"
+    }
+  ]
+}

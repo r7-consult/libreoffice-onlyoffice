@@ -1,0 +1,29 @@
+# Third-party archives and extracted tools (fetched by hand, see config/versions.json).
+# Do not track: quickjs-ng (MIT) and the WebView2 package are fetched by hand.
+third_party/
+third_party/tools/
+third_party/quickjs-ng.tar.gz
+third_party/webview2/*.nupkg
+third_party/webview2/pkg/
+
+# Build output and per-profile LibreOffice data
+build/
+dist/
+*.oxt
+logs/
+profile-A/
+profile-B/
+# Stray artifacts from manual live runs in the repo root (screenshots, live logs).
+.calc_mask.png
+.calc_right_v.png
+pluginhost-live.log
+run-calc.err
+
+# Local secrets and editor state
+.claude/settings.local.json
+*.user
+.vs/
+
+# Python bytecode
+__pycache__/
+.ontoindex
