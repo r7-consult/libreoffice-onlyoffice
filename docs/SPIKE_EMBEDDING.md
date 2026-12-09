@@ -1,12 +1,12 @@
 # Spike: embedding the web view on Linux
 
-Status: **partially measured** on 2026-11-29 with LibreOffice 25.2.3.2 under Xvfb and Weston/XWayland.
-It answers one question: can WebKitGTK be shown inside a LibreOffice sidebar panel, and by which route?
+**Decision (updated 2026-12-08): keep the undocked WebKitGTK window.** The probe asks whether a UNO
+`systemchildwindow` exposes a child XID suitable for a cross-process plug. No row below supplied one.
 
 Background (verified in the LibreOffice source, see `docs/REVIEW_2026-11-28.md`): on Linux the UNO API returns only an
 X11 window id (`SystemDependentXWindow`). Under the gtk3 front end that id belongs to a GDK window of the soffice process
-itself, so a `GtkPlug` inside soffice cannot reparent into it. Native Wayland returns no usable id. Only the Qt/KDE front
-ends on X11 give a plain foreign child window. The spike measures what this host actually does.
+itself, so that id alone is insufficient for `GtkPlug`. The Qt/KDE X11 path was a candidate for a
+foreign child window; the measured kf5 runs did not establish that it supplies one.
 
 ## Run
 
@@ -22,18 +22,7 @@ python3 probe_uno.py --plug
 asks for its X11 id and then starts `plug_webkit.py`, which puts a WebKitGTK view into that id from a **separate process**.
 Look at the Writer window for 20 seconds: a light-blue "SPIKE OK" page should appear in the child area.
 
-## Record the results
-
-Copy the `RESULT` lines and the visual answers here (one row per front end).
-
-| Front end | XID obtained | xwininfo sees it | Plug embedded | Page visible | Notes (resize, focus, typing) |
-|---|---|---|---|---|---|
-| gtk3 / X11 | | | | | |
-| kf5 or qt5 / X11 | | | | | |
-| gen / X11 | | | | | |
-| gtk3 / native Wayland | | | | | |
-
-Measured result from the available Linux environment:
+## Measured results
 
 | Front end | XID obtained | xwininfo sees it | Plug embedded | Page visible | Notes |
 |---|---|---|---|---|---|
@@ -46,16 +35,9 @@ Measured result from the available Linux environment:
 | gtk4 / X11, real display | no | not applicable | not run | not run | `libvclplug_gtk4lo`; LibreOffice 24.2.7.2 on `localhost:10.0` returned `a-no-handle`. |
 | gtk3 / XWayland | no | not applicable | not run | not run | `libvclplug_gtk3lo.so`; relocated LibreOffice 25.2.3.2 returned `child XID none`. |
 
-The `kf5`/`qt5` front ends were installed on 2026-12-08 and probed under Xvfb and on the real X11
-display `localhost:10.0`; both returned `a-no-handle`. Neither is a KDE session, so the Qt/KDE path
-remains unqualified rather than measured as working. The `gen` front end on the same real display
-and GTK3 under native Wayland (headless weston) also returned `a-no-handle`. GTK4 on the real
-display also returned `a-no-handle`. Every probed VCL front end now agrees on the seam; only a real
-KDE session remains unqualified. Native Wayland and GTK4 are also unmeasured. These runs do not settle the general embedding decision, but they independently
-show that the current `systemchildwindow` handle path does not provide an XID in the tested GTK3 sessions.
-The compiled host therefore uses an undocked window for that measured case. It is not clipped to the
-sidebar. The probe classifies handles as `a-no-handle`, `b-integer`, or `c-systemdependentxwindow` and
-may plug only a child window of the last class.
+The probe asks for `SYSTEM_XWINDOW`, including on native Wayland. With no child XID it returns 2
+before launching `plug_webkit.py`: the plug and visual checks did not run. These are handle measurements,
+not plugin-action tests. A real KDE desktop remains unmeasured.
 
 A later live Calc run on display `:0` (log `/tmp/pluginhost-live.log`, 11:04) did receive a child XID.
 `GtkPlug` rejected it (`parent is not a GtkSocket`), then the same WebKit view loaded in a top-level
@@ -69,7 +51,7 @@ window: `webhost|ready|mode=floating`, handshake, and `webhost|loaded`. `xwininf
 | Page visible with gtk3 | Cross-process plug works in this setup | Move the web host into a helper process (also removes the WebKit link from `pluginhost.so`); keep `GtkPlug` code out of soffice |
 | Visible only with kf5/qt5 | Same-process or cross-process plug needs a real child window | First Linux target: LibreOffice with the Qt/KDE front end on X11; document it; no core patch |
 | Not visible anywhere, but XID exists | Window exists, embedding refused | Core patch exposing the toolkit widget (`pWidget`), or a separate floating window as an interim |
-| No XID (Wayland only) | Handle API gives nothing | Run LibreOffice on X11 (XWayland) as a requirement, or core patch |
+| No child XID (also observed on X11) | This query supplies no plug target | Use the undocked host; changing the display protocol alone is not a demonstrated fix |
 
 Limit of this spike: `plug_webkit.py` embeds from a **separate process**, while `src/webhost_linux.cxx` currently
 embeds **inside** soffice. A visible page here proves the out-of-process design (option b in

@@ -1,6 +1,6 @@
 // Calc active cell fixture. Proves the two shim members the upstream plugins call
 // (datepicker, icons, pixabay, random-cat, serbian-text-converter):
-//   Api.GetActiveSheet().GetActiveCell() -> an ApiRange on the single selected cell
+//   Api.GetActiveSheet().GetActiveCell() -> an ApiRange on the cursor cell in the selection
 //   ApiRange.GetClassType()             -> "range"
 // Hooks-off build: there is no test hook to answer with, so every precondition is asserted
 // INSIDE the callCommand callback and the command throws on the first mismatch. A shim or
@@ -8,7 +8,7 @@
 (function () {
   "use strict";
 
-  Asc.plugin.init = function () {
+  function checkActiveCell() {
     // Assertions must be declared INSIDE the callback: callCommand evaluates the callback in a
     // separate JS context, so plugin-scope helpers are not visible there (ReferenceError: expect).
     Asc.plugin.callCommand(function () {
@@ -42,5 +42,10 @@
       sheet.GetRange("A1").SetValue("PASSED");
       return "ok";
     }, false, false);
+  }
+
+  Asc.plugin.init = function () {
+    Asc.plugin.attachContextMenuClickEvent("check-active-cell", checkActiveCell);
+    Asc.plugin.executeMethod("AddContextMenuItem", [{items: [{id: "check-active-cell", text: "Check active cell"}]}]);
   };
 })();

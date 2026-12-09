@@ -16,7 +16,7 @@ Each document selects a different range; the fixture reports three replies into 
 Multi-cell: the three replies are the display text of each selected cell joined by the requested
 separators. Single cell: all three replies are the cell's text byte-for-byte. Empty: all three
 are "".
-Writer: type a known paragraph, select it, open the deck; the fixture replaces it with "sel=<text>".
+Writer: select a known paragraph, then dispatch Read selection to replace it with "sel=<text>".
 The default opens documents through same-profile soffice IPC. Use --open=uno for the remote-open reproducer.
 Use --case to isolate one case; this is a diagnostic, not the seven-document gate.
 """
@@ -42,13 +42,18 @@ def _phase(message):
 def _open_deck_and_wait(office, frame, mark):
     # `mark` must predate the document that owns the session: the panel can handshake while
     # loadComponentFromURL is still running, before the deck request. A later mark would then
-    # miss the handshake and see only the fixture command.
+    # miss the handshake.
     _phase(f"deck request mark={mark}")
     harness.show_sidebar_deck(office, frame, "PluginHostDeck")
     _phase("deck request returned; waiting for handshake")
     hits = harness.wait_for_new_log(mark, lambda line: HANDSHAKE in line, timeout=30)
     _phase("handshake observed" if hits else "handshake not observed")
     assert hits, f"No fresh handshake: {harness.read_log_lines()[mark:][-8:]!r}"
+    # Registration follows handler installation in the page; a host handshake alone does not.
+    ready = f"|protocol|contextMenu|{PLUGIN}|items=1"
+    assert harness.wait_for_new_log(mark, lambda line: ready in line, timeout=30), "no Read selection registration"
+    mark = harness.log_mark()
+    harness.dispatch(office, frame, f"vnd.pluginhost:{PLUGIN}:read-selection")
     cmd = harness.wait_for_new_log(
         mark,
         lambda line: line.split("|")[1:4] in (
@@ -57,7 +62,7 @@ def _open_deck_and_wait(office, frame, mark):
         timeout=30,
     )
     _phase(f"command observed: {cmd[0].split('|')[2]}" if cmd else "command not observed")
-    # The fixture issues one command after all three executeMethod replies arrive.
+    # One report command follows the selection read(s).
     assert cmd and cmd[0].split("|")[1:4] == ["command", "ok", PLUGIN], \
         f"Fixture command failed: {cmd!r}; recent {harness.read_log_lines()[mark:][-10:]!r}"
 
@@ -89,14 +94,18 @@ def _replies(office, address, seed):
         seed(doc, sheet)
         controller = doc.getCurrentController()
         assert controller.select(sheet.getCellRangeByName(address)), f"could not select {address}"
+        _phase(f"{address}: selected {controller.getSelection().getRangeAddress()} "
+               f"doc={doc.getURL() or 'untitled'} uid={getattr(doc, 'RuntimeUID', '?')}")
         frame = controller.getFrame()
         frame.activate()
         _open_deck_and_wait(office, frame, mark)
-        return {
+        report = {
             "A1": harness.wait_cell(doc, "A1", "sep="),
             "A2": harness.wait_cell(doc, "A2", "def="),
             "A3": harness.wait_cell(doc, "A3", "pipe="),
         }
+        _phase(f"{address}: replies {report}")
+        return report
     finally:
         _close(doc)
 

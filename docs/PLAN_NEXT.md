@@ -1,5 +1,28 @@
 # Plugin host prototype P-1: active Linux plan
 
+## Current queue (2026-12-08)
+
+1. **Done — qualify the changed selection fixture on one artifact.** All seven same-profile IPC
+   cases passed on 25.8.7.3 and 25.2.3.2 with hooks-off OXT `9c078c3b…`, exact document contents,
+   clean exit and no new dump. The [matrix](TEST_MATRIX_LINUX_MACOS.md#current-artifact-rows-to-carry-forward-or-measure)
+   distinguishes the 25.2 X11 startup failure from the subsequent local XWayland pass.
+2. **Done on private cursor candidate `622897dc…`.** Read the owning frame's `.uno:GoToCell`
+   status for rectangular selections. Both releases distinguished B2 from C2 for identical bounds.
+   Physical Serbian Calc and Writer, Date Picker ISO, the seven-document selection gate and the
+   forced-worker/disposal gate all passed on this candidate. See the [artifact-specific matrix](TEST_MATRIX_LINUX_MACOS.md#current-artifact-rows-to-carry-forward-or-measure).
+   The failed click on `9c078c3b…` and original 25.2 ISO timeout on `203a2c2f…` are historical receipts.
+3. **Keep item 102 as a release hold with distinct observations.** The forced-worker/disposal gate
+   passed for the host-owned attach path. For a remote-UNO open failure,
+   retain its marker, stack and dump; for a Writer shutdown fault, retain the pre-close selection,
+   clipboard owners and faulting thread. Collect on recurrence; another clean batch cannot identify
+   the cause. Keep the undocked window; a KDE embedding probe is optional, not an action prerequisite.
+4. **Done on `622897dc…` — Writer Text Highlighter Apply/Revert on a selected span.** Physical
+   clicks passed on both releases. Only the selected copy changed highlight, document language
+   round-tripped, and the previous typing edit and its Undo entry survived Revert.
+   [Both receipts](RESULTS.md#writer-text-highlighter-physical-apply-and-revert-on-a-selected-span).
+
+The numbered history below records earlier decisions; the queue above sets the order of work.
+
 1. **Done:** verified the permission and selected-PNG contracts with stages 12 and 14 on prebuilt 25.2 and 25.8 using one test OXT and isolated profiles. [RESULTS](RESULTS.md) records the artifact, retries and reproduction commands.
 2. **Implemented: Hello World insertion.** Keep one detached plain-text paragraph and insert through the existing Writer selection in one native write. Appending to an indexed paragraph misses the selection; a rich-content emulator adds unsupported behavior. Selected-word replacement and one Undo passed on both releases. See [RESULTS](RESULTS.md) for empty-document, physical menu and permission outcomes by artifact, including incomplete runs.
 3. **Done: Writer search/replace.** The unmodified form passed on prebuilt 25.2 and 25.8: `Ada Lovelace 12 St James Square`, three successful commands and one close request. A second form run on each release replaced repeated uppercase placeholders and left lowercase ones intact. The runtime test checks duplicate, rejected and explicit-callback replies. Scope: literal, case-sensitive Writer replacements, not the general SDK. [Evidence](RESULTS.md).
@@ -1433,11 +1456,10 @@
     Recheck 2026-12-08 on 25.8.7.3 with the current OXT: sixteen remote-UNO opens gave 13 PASS,
     2 hangs inside the open (no dump) and one handshake race; one Writer shutdown case passed with
     no dump. The handshake race itself is fixed: the test's log mark now precedes document creation
-    (8 runs, 0 races). A later hang was captured with `gdb` before the timeout: the UNO worker sat in the
-    nested GTK clipboard loop under `loadComponentFromURL`, with no host frame. In a further trial
-    that hang ended in a retained minidump on the same thread (GTK clipboard wait →
-    JavaScriptCore `WTF::RunLoop::isCurrent()` → `abort`), connecting the hang and abort evidence.
-    A second and third dump (Calc opens) match the first at every top frame; only the document module differs.
+    (8 runs, 0 races). A later live stack placed the UNO worker in the nested GTK clipboard loop
+    under `loadComponentFromURL`, with no host frame on that stack. Three separate remote-open
+    dumps share leading libc/JSC/WebKit module offsets in a stack-word scan. No same-process
+    pre-abort capture establishes that the observed hang led to an abort.
     The Writer shutdown crash still has no recurrence; the item stays open for it.
     [Stacks and failed runs](RESULTS.md#writer-smart-replacement-on-linux),
     [recheck](RESULTS.md#linux-runtime-bring-up-on-libreoffice-2427-2026-12-08).

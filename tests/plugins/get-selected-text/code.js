@@ -50,8 +50,9 @@
   }
 
   Asc.plugin.init = function () {
+    // A restored panel may initialize before the test has selected its range.
     var editor = (Asc.plugin.info || {}).editorType;
-    if (editor === "cell") calcReport();
-    else writerReport();
+    Asc.plugin.attachContextMenuClickEvent("read-selection", editor === "cell" ? calcReport : writerReport);
+    Asc.plugin.executeMethod("AddContextMenuItem", [{items: [{id: "read-selection", text: "Read selection"}]}]);
   };
 })();

@@ -1,7 +1,7 @@
 // Native operations used by the callCommand Api shim.
 //   calc.activeSheetName            () -> "Sheet1"
 //   calc.selection                  (sheet) -> [startCol, startRow, endCol, endRow] (zero-based)
-//   calc.activeCell                 (sheet) -> [col, row, commandTitle] (zero-based, one selected cell)
+//   calc.activeCell                 (sheet) -> [col, row, commandTitle] (zero-based cursor within selection)
 //   calc.addComment                 (sheet, addr, commandTitle, text) -> null (native Calc note)
 //   calc.iterationBounds            (sheet, addr) -> [startCol, startRow, endCol, endRow] (up to 256 cells)
 //   calc.rangeBounds                (sheet, addr) -> [startCol, startRow, endCol, endRow] (read-only, any size)
@@ -90,6 +90,11 @@
 #include <com/sun/star/text/XParagraphCursor.hpp>
 #include <com/sun/star/text/ControlCharacter.hpp>
 #include <com/sun/star/frame/XController.hpp>
+#include <com/sun/star/frame/XDispatchProvider.hpp>
+#include <com/sun/star/frame/XFrame.hpp>
+#include <com/sun/star/frame/XStatusListener.hpp>
+#include <com/sun/star/frame/XModel2.hpp>
+#include <com/sun/star/util/URLTransformer.hpp>
 #include <com/sun/star/frame/XDesktop.hpp>
 #include <com/sun/star/frame/XModel.hpp>
 #include <com/sun/star/graphic/GraphicProvider.hpp>
@@ -187,6 +192,60 @@ using css::uno::XInterface;
 namespace
 {
 void goLeftChecked(const Reference<css::text::XTextCursor>& cursor, sal_Int32 count, bool expand);
+
+// Calc's GoToCell slot publishes the cursor in this frame, including the active end of a block.
+// Query its immediate status only; executing the command would move the selection.
+class CursorStatus final : public cppu::WeakImplHelper1<css::frame::XStatusListener>
+{
+public:
+    rtl::OUString address;
+    void SAL_CALL statusChanged(const css::frame::FeatureStateEvent& e) override
+    {
+        address.clear();
+        if (e.FeatureURL.Complete == rtl::OUString::createFromAscii(".uno:GoToCell") && e.IsEnabled && !e.Requery)
+            e.State >>= address;
+    }
+    void SAL_CALL disposing(const css::lang::EventObject&) override { address.clear(); }
+};
+
+css::table::CellRangeAddress rectangularCursor(const Reference<css::frame::XController>& controller,
+    const Reference<css::sheet::XSpreadsheet>& sheet, const css::table::CellRangeAddress& bounds)
+{
+    // A session identifies a model, not an individual window on that model.
+    Reference<css::frame::XModel2> model(controller->getModel(), UNO_QUERY_THROW);
+    const auto views = model->getControllers();
+    if (!views.is() || !views->hasMoreElements()
+        || Reference<css::frame::XController>(views->nextElement(), UNO_QUERY_THROW) != controller
+        || views->hasMoreElements())
+        throw std::runtime_error("active cell requires an unambiguous Calc view");
+
+    css::util::URL url;
+    url.Complete = rtl::OUString::createFromAscii(".uno:GoToCell");
+    if (!css::util::URLTransformer::create(HostService::instance().context())->parseStrict(url))
+        throw std::runtime_error("invalid Calc cursor status URL");
+    Reference<css::frame::XDispatchProvider> frame(controller->getFrame(), UNO_QUERY_THROW);
+    const auto slot = frame->queryDispatch(url, rtl::OUString::createFromAscii("_self"), 0);
+    if (!slot.is()) throw std::runtime_error("Calc cursor status unavailable");
+    auto* status = new CursorStatus;
+    Reference<css::frame::XStatusListener> listener(status);
+    slot->addStatusListener(listener, url);
+    slot->removeStatusListener(listener, url);
+    // Accept only the observed absolute A1 form. Never resolve a name, range, or foreign sheet.
+    const auto text = utf8FromOUString(status->address);
+    size_t i = 1;
+    if (text.empty() || text[0] != '$') throw std::runtime_error("unknown Calc cursor address");
+    while (i < text.size() && text[i] >= 'A' && text[i] <= 'Z') ++i;
+    if (i == 1 || i + 1 >= text.size() || text[i++] != '$' || text[i] < '1' || text[i] > '9'
+        || text.find_first_not_of("0123456789", i) != std::string::npos)
+        throw std::runtime_error("unknown Calc cursor address");
+    Reference<css::sheet::XCellRangeAddressable> cell(sheet->getCellRangeByName(status->address), UNO_QUERY_THROW);
+    const auto pos = cell->getRangeAddress();
+    if (pos.Sheet != bounds.Sheet || pos.StartColumn != pos.EndColumn || pos.StartRow != pos.EndRow
+        || pos.StartColumn < bounds.StartColumn || pos.StartColumn > bounds.EndColumn
+        || pos.StartRow < bounds.StartRow || pos.StartRow > bounds.EndRow)
+        throw std::runtime_error("Calc cursor outside selected range");
+    return pos;
+}
 
 int g_commandSeq = 0;
 std::string g_commandTitle;
@@ -2189,7 +2248,8 @@ try
     {
         const auto sheetName = utf8ToOUString(str(0));
         Reference<css::frame::XModel> model = sessionModel();
-        Reference<css::sheet::XSpreadsheetView> view(model->getCurrentController(), UNO_QUERY_THROW);
+        const auto controller = model->getCurrentController();
+        Reference<css::sheet::XSpreadsheetView> view(controller, UNO_QUERY_THROW);
         const auto activeSheet = view->getActiveSheet();
         Reference<css::container::XNamed> named(activeSheet, UNO_QUERY_THROW);
         if (named->getName() != sheetName)
@@ -2212,9 +2272,9 @@ try
         if (name == "calc.activeCell")
         {
             requireCommandUndo();
-            if (size.rows != 1 || size.cols != 1)
-                throw std::runtime_error("active cell requires a single selected cell");
-            return "[" + std::to_string(address.StartColumn) + "," + std::to_string(address.StartRow)
+            const auto pos = size.rows == 1 && size.cols == 1 ? address
+                : rectangularCursor(controller, activeSheet, address);
+            return "[" + std::to_string(pos.StartColumn) + "," + std::to_string(pos.StartRow)
                 + "," + quoteJson(g_commandTitle) + "]";
         }
         return jsonBounds(address);

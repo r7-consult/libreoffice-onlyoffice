@@ -4807,13 +4807,183 @@ On the extracted 25.2.3.2 runtime (`bbb074479178df812d175f709636b368952c2ce3`, s
 in four consecutive runs (one initial plus three retries); the earlier 25.2.3.2 timeout did not
 reproduce. The item stays open because the original failure was not re-observed, not because a run failed.
 
+**25.8.7.3 ISO attempt on `9c078c3b…`: blocked before the click.** Ran
+`python3 -u tests/test_upstream_datepicker.py --iso-format` on local XWayland `:0` with GTK3,
+accessibility enabled and the isolated `ph-flake-profile`. Its installed library (`0819fbd2…`) and
+runtime (`f09296db…`) matched the OXT. The Date Picker checkout was clean at `82f3349…` (plugin
+tree `9150f135…`). The plugin handshook, but the physical-click helper exited `-5` with
+`AT-SPI: Couldn't connect to accessibility bus` before it could operate the form. There was no
+plugin command result. Test exit **1**; **Office exit 0, no new profile minidump**. Neither numeric
+dates, Undo nor ODS reopen was tested. Host log: `/opt/d3/tmp/opencode/ph-date-iso-258-local.log`.
+This is separate from the 25.2 post-command timeout.
+
+**25.8.7.3 ISO follow-up on the same OXT: PASS.** In the same test profile, `xvfb-run -a`
+and `dbus-run-session` supplied a private display and activated `org.a11y.Bus`. The unchanged
+`tests/test_upstream_datepicker.py --iso-format` physically selected ISO and clicked **Insert date**.
+Calc held numeric date serials with the widget's ISO display in B3:D3; E3 retained `=8+9`.
+The gate saved the edited ODS, required exactly one Undo action, restored the original B3:E3
+snapshots with one Undo, then reopened the saved copy in a different model and checked the dates,
+format strings, fills, notes and E3 formula. Test exit **0**, Office exit **0**, **no new dump**.
+GTK/ATK warnings were present. Host log `/opt/d3/tmp/opencode/ph-date-iso-258-private.log`:
+`22:28:12.548|protocol|handshake|datepicker` and `22:28:14.391|command|ok|datepicker`.
+
+**25.8.7.3 Serbian Converter, Calc (same archive, fresh profile): pre-click failure.** The pinned
+plugin loaded, registered its menu and logged a command, but the physical helper exited 1 without
+finding a clickable **Convert to Latin** control. No conversion or Undo/Redo was verified. Office
+exit **0**, no new dump. Capture and host log: `/opt/d3/tmp/opencode/serbian258-calc-qual.{capture,host.log}`.
+
+**25.8 Serbian Calc: compare the floating window with the matcher.** On `9c078c3b…`, a no-click
+probe ran the gate through its normal B2:C2 selection and handshake, then inspected the private
+Xvfb/D-Bus desktop. At both 2 and 10 seconds, the original matcher returned `frame:Plugin Host`
+→ `document web:Serbian text converter` → `push button:Convert to Latin`. The frame and document
+were `(0,0,1165,924)`; the button was visible, showing, sensitive and enabled at `(14,134,1137,41)`.
+A separate fresh-profile physical retry nevertheless timed out locating the target: test exit 1,
+Office exit 0, no new dump. Its helper did not capture the button state in that run.
+
+A second no-click control reproduced a mismatch in the correct frame and web document. The actual
+button was **`Convert`**, visible and showing but neither sensitive nor enabled, at `(14,120,1137,41)`.
+Both the existing AT-SPI client and a newly started client saw that state. The matcher correctly
+refused it. The upstream Calc detection command reads `GetActiveCell().GetValue()` and catches
+exceptions as `''`; `src/api_bridge.cxx` refuses `calc.activeCell` for multi-cell selections.
+That gives a concrete path to a disabled button on B2:C2, but the control did not trace which
+selection was read during initialization. Keep the matcher strict. Compare a B2-only detection
+control against B2:C2 before changing the host. No conversion, formula or Undo claim on this hash.
+Receipts in `/opt/d3/tmp/opencode/`: `serbian258-tree-qual.capture`, `serbian258-aftertree.capture`,
+`serbian258-cache-control.capture`, with a corresponding `.host.log` for each.
+
+**25.8.7.3 Serbian Calc: B2 versus B2:C2 during initialization (`9c078c3b…`).** Two fresh
+profiles used the same OXT, plugin, private Xvfb/D-Bus setup and seed (B2 text `Жена`, C2 formula
+`="Жена"`). Each arm selected its target before showing the deck. UNO returned the same address
+before the deck, immediately after observing the handshake, and at the final read. The selection
+listener reported no intervening change. Two post-handshake AT-SPI reads per arm agreed:
+
+| UNO selection | Plugin detection text | Actual button | Enabled / sensitive |
+|---|---|---|---|
+| `$Sheet1.$B$2` | `Cyrillic` | `Convert to Latin` | yes / yes |
+| `$Sheet1.$B$2:$C$2` | `No text selected` | `Convert` | no / no |
+
+Both host logs recorded a post-handshake `command|ok`; neither log identifies the operation or
+return value. The contrast supports the multi-cell `GetActiveCell()` refusal on a Calc refresh.
+It does not prove which callback ran: nonblank `init(text)` can enable the button directly, and
+the pinned plugin can refresh detection again when the dictionary settles. Both probes exited 0,
+Office exited 0, no new dumps appeared, and both Undo lists stayed empty. No click was sent.
+Local script: `/opt/d3/tmp/opencode/serbian-selection-pair.py`; captures and host logs in the same
+directory: `serbian-selection-{seed,range}.{capture,host.log}`.
+
+### Calc cursor inside a selection and Serbian Converter candidate (2026-12-08)
+
+On **25.2.3.2 and 25.8.7.3**, [`test_calc_cursor_status.py`](../tests/test_calc_cursor_status.py)
+subscribed once to `.uno:GoToCell` on the Calc frame, without executing the command. The first
+enabled status arrived synchronously. Both releases reported the same results on a non-first sheet:
+
+| How B2:C2 was selected | Status from that frame |
+|---|---|
+| Start at B2, extend right | `$B$2` |
+| Start at C2, extend left | `$C$2` |
+| Keep the latter selection; bring another document at F8 to the front | `$C$2` (other frame: `$F$8`) |
+| Directly select B2:C2 as in the upstream Calc gate | `$B$2` |
+
+The probe checked that the selection and Undo history survived the status read. In an exploratory
+25.8 control the model's structured view data stayed at `(0,0)` as the cursor moved; the controller's
+opaque view record changed. The host uses **frame status**, not either serialized snapshot or VBA.
+
+**Private hooks-off OXT:** `622897dc76e3a5440842c9b48e52f1ee0164b7e6b62232bc867500ca50af51ca`,
+`/opt/d3/tmp/opencode/cursor-host-dist/pluginhost-linux_x86_64.oxt`. Installed `pluginhost.so`
+(`b947275a…`) and `content/runtime.js` (`f09296db…`) matched in both release profiles. The selection
+size, sheet and single-rectangle checks still apply. For rectangles larger than one cell the host
+requires one view of the session model and an absolute A1 status address inside that selection.
+It captures the cell in the returned range; it does not dispatch a move or guess the upper-left cell.
+
+| Gate on that private OXT | 25.2.3.2 and 25.8.7.3 observations |
+|---|---|
+| Unmodified Serbian Converter, physical Calc **Convert to Latin**, B2:C2 selected | B2 `Жена` → `Žena` (TEXT); C2 remained FORMULA `="Жена"`, displaying `Жена`. D2 `42` and E2 `sentinel-e2` stayed intact. One Undo restored all four cells; Redo reproduced their converted state. |
+| Same plugin, Writer | Leading and trailing paragraph-mark selections both produced `KEEP`, `Žena`, `AFTER`; Undo restored `Жена`, Redo restored `Žena`, paragraph breaks intact. |
+| Active-cell fixture | C3 selected alone and C3 active at the right of B3:C3 both read C3's distinctive value. Each wrote `PASSED` in A1, then one Undo cleared A1 without touching either seeded cell. |
+| Date Picker ISO | Numeric dates in B3:D3, one Undo, saved ODS reopened with the dates and unchanged E3 formula. |
+| Default selection fixture | All seven same-profile IPC documents passed (four Calc, three Writer). |
+| Forced worker delivery | Disposing the first panel removed its pending source; the surviving panel created the browser, handshook and hid. |
+
+These gates exited **0**, Office exited **0**, and no new profile minidump appeared. GTK/ATK warnings
+remain. The original `9c078c3b…` package is unchanged and does not inherit these passes. The distinct
+remote-open and Writer shutdown failures in item 102 remain unresolved.
+
+**Other regression receipts:** On 25.2, a thrown command rolled back the note, the stale comment
+handle was refused and the earlier Undo still worked. On 25.8, the genuinely discontiguous C4/E4
+selection was refused with `selection must be a single rectangular cell range`, preserving data,
+notes and prior Undo. Its first run in a reused profile missed the fresh handshake (test 1, Office
+0, no dump); a fresh installation passed. The first active-cell fixture also stopped before dispatch
+on both releases because the VBA service was unavailable (test 1, Office 0, no dump). The passing
+fixture checks C3 with the controller view record as a test-only oracle on these builds.
+
+Captures under `/opt/d3/tmp/opencode/`: `cursor{252,258}-{status,serb,writer,method,method-fixed,date,selection,worker}.capture`,
+`cursor258-{multiarea,neg-fresh}.capture`, `cursor252-rollback.capture`, `cursor258-dirtest.capture`.
+The extension runs have matching `.host.log` files. Static gate: `scripts/run_stage_tests.sh` exited 0.
+
+### Writer Text Highlighter: physical Apply and Revert on a selected span
+
+**PASS on Linux GTK3/X11, LibreOffice 25.2.3.2 and 25.8.7.3.** Both fresh profiles used the same
+hooks-off cursor candidate `622897dc76e3a5440842c9b48e52f1ee0164b7e6b62232bc867500ca50af51ca`
+(installed library `b947275a…`, runtime `f09296db…`). The upstream `texthighlighter` 1.0.0 tree
+`1ab39f9d…` was clean at marketplace commit `82f3349a…`.
+
+[`test_upstream_text_highlighter.py`](../tests/test_upstream_text_highlighter.py) opened Writer
+by same-profile IPC and selected the **second** `mark` in `KEEP mark and mark AFTER [prior edit]`.
+AT-SPI identified the `Apply` and `Revert` buttons in the floating `Plugin Host` frame by the
+web document's URI (`pluginhost://texthighlighter.plugin.invalid/index.html`); `xdotool` physically
+clicked each. UNO read the body and every character's highlight and shading after each click:
+
+| State | First `mark` | Selected `mark` | Document language | Selected span's proofing language | Undo stack (newest first) |
+|---|---|---|---|---|---|
+| Before | green | cyan | en-US | de-DE | prior typing |
+| Apply | green | yellow | fr-FR | de-DE | `Plugin command #1`, prior typing |
+| Revert | green | cyan | en-US | de-DE | prior typing |
+
+Both runs retained the exact body, including ` [prior edit]`, and unchanged highlights outside the
+four selected characters. A subsequent native Undo removed only that prior edit. Both tests and
+Office exited **0** with **no new dump**. Each capture ends `PASS physical Text Highlighter
+Apply/Revert; prior edit survived`; GTK emitted a GtkPlug warning. Captures/host logs:
+`/opt/d3/tmp/opencode/highlight-{252,258}-622.{capture,host.log}`. This covers the upstream buttons
+with the default yellow on a selected span; the older collapsed-selection search fixture is separate.
+
 **Handshake race in `tests/test_get_selected_text.py` (fixed).** The test took its log mark *after*
 opening the document, but the panel can handshake during `loadComponentFromURL`, before the deck
 request. The handshake then fell before the mark and the test reported `No fresh handshake` while a
 post-mark fixture command was visible. The mark now precedes document creation at all four call
-sites. Eight fresh-profile runs on 25.8.7.3: **0 handshake races**, 6 PASS, 1 empty-reply failure
-(`A1`–`A3` all `""`, office exit 0) and 1 remote-UNO open hang. The empty-reply failure is a separate
-unexplained flake, not the handshake race.
+sites. Eight launches sharing one initially fresh profile on 25.8.7.3: **0 handshake races**, 6 PASS, 1 empty-reply failure
+(`A1`–`A3` all `""`, office exit 0) and 1 remote-UNO open hang.
+
+**GetSelectedText empty replies (25.8.7.3, remote UNO).** A subsequent 12-run batch on one
+profile had 11 passes and one multi-cell mismatch (run 8); no handshake failures or hangs.
+In that run, the intended Calc sheet contained `sep=""`, `def=""`, and `pipe="cell-a|42.00|37.5%|3"`.
+UNO reported `B3:E3` both after selection and after the command. The post-open log had one fixture
+session, and the office exited 0 without a dump. The last read and write reached the intended sheet;
+the log does not sample the selection at the first two reads. The fixture started all three reads
+from `init`, which could run before selection. The gate now waits for the page to register its read
+handler, marks the log, then dispatches one **Read selection** action to the owning frame. The pass
+criterion remains the document contents and clean shutdown.
+
+**Revised fixture, default seven-document IPC gate.** On 25.8.7.3, the formerly flaky profile
+`ph-flake-profile` passed all four Calc and three Writer cases on the available X11 display.
+The installed `pluginhost.so` (`0819fbd2…`) and `content/runtime.js` (`f09296db…`) matched the
+files in `9c078c3b…`. B3:E3 produced newline, tab and pipe variants of `cell-a`, `42.00`, `37.5%`,
+`3`; the partial-word result was `Hello sel=selected text 456` and the paragraph mark produced
+`Psel=\nQ`. `get_selected_text: PASS` includes Office status 0 and no new dump. GTK/a11y warnings
+were present. Host log: `/opt/d3/tmp/opencode/ph-selection-dispatch-258.log`. One passing run
+verifies those edits, not a failure rate. The 25.2.3.2 attempt using `ph-dp252-profile` stopped
+**before any case**: `soffice.bin X11 error: Can't open display` and UNO connection refused after
+60 s (test exit 1).
+
+**25.2.3.2 follow-up: PASS on local XWayland `:0`.** With GTK3/X11 and the existing display's
+authorization, a separate IPC preflight observed `Untitled 1 — LibreOffice Calc`, visible at
+1174×907. Then `python3 tests/test_get_selected_text.py` (no flags) ran in `ph-dp252-profile` with
+build `bbb07447…`; the installed library and runtime hashes matched `9c078c3b…` as above.
+Calc returned `cell-a`, `42.00`, `37.5%`, `3` joined by newline, tab and pipe respectively;
+the other sheets returned `a\tb`, `a\nb` and the empty string for all three separator options.
+Writer returned `sel=Hello selected text 456`, `Hello sel=selected text 456` and `Psel=\nQ`
+(one literal newline). `get_selected_text: PASS`; test and Office exit 0, no new profile minidump.
+GtkPlug and accessibility-bus warnings were present. Host log:
+`/opt/d3/tmp/opencode/ph-selection-dispatch-252-xwayland.log`. This was a fixture run, not a
+physical upstream plugin action or a native-Wayland test.
 
 The GTK3 sidebar seam is unchanged (`plug-rejected`, floating window). ATK/GLib critical lines appear
 during the Date Picker run and do not change its exit status; a child process printed
@@ -4837,23 +5007,21 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   `SystemWindow::SetMenuBar` ← `framework::Desktop::loadComponentFromURL`. **No host frame is on the
   stack**. This matches the recorded `thirdchecked-uno` hang and the item-14 ownership map; the run
   was stopped by the watcher after the capture (`/opt/d3/tmp/hang/stacks-run9.txt`, 47 threads).
-- **The hang and the abort are the same event on one thread.** In a later 30-trial run, trial 25 hung
-  at `document open begin mode=uno kind=writer`; by the time `gdb` attached, the process had already
+- **Remote-open abort signature (separate runs from the live hang).** Trial 25's last marker was
+  `document open begin mode=uno kind=writer`; by the time `gdb` attempted to attach, the process had already
   aborted (`Unable to attach: program terminated with signal SIGABRT`). A fresh minidump was written
   within 5 s and the office died: `bd9bb7cf-c5b3-4d9a-25a5cb91-e43d5535.dmp` (1,476,488 bytes,
   SHA-256 `51e4d89ab892802bea34b5c53035e5ffc4080a886fc3afe6c5b2cfc2a5118df7`). The exception stream
-  records `EXCEPTION_SIGIOT` on thread `0x31ce77`; its RIP is in libc `abort`, and its stack contains
-  `gtk_clipboard_wait_for_contents` / `gtk_clipboard_wait_for_targets` plus JavaScriptCore
-  `WTF::RunLoop::isCurrent()`. So the nested GTK clipboard loop on the UNO worker and the recorded
-  JSC abort are one sequence, not two separate failures. Two more independent dumps from Calc opens
+  records `EXCEPTION_SIGIOT` on thread `0x31ce77`. Two more independent dumps from Calc opens
   (`975a169a-9469-44cf-7f749cb6-77365b46.dmp`, SHA-256
   `91575303dee9e1cdac61403056ee9d2ec3f8299ab99415cd1e1297ed4d3ae016`; and
   `e3939d87-3ea7-4266-311c3089-a0370d1f.dmp`, SHA-256
-  `2031c28362d4c172d6f8ee6934dc1a81760dd02fab36040722eb97622c376943`) have the same
-  crashing-thread module sequence and identical top frames: libc `pthread_kill` → `abort` → JSC
-  `+0x18f6180` → gobject → WebKit `+0x71746f`, `+0x831680`, `+0xd4982e`, `+0xdcfc97`, `+0x830ac8`
-  → glib → GTK clipboard. All three dumps diverge only below that, in the document module
-  (`libswlo` for Writer vs `libsclo` for Calc).
+  `2031c28362d4c172d6f8ee6934dc1a81760dd02fab36040722eb97622c376943`) share the same libc
+  instruction offset (`+0x9ebec`) and leading module-relative stack words, including JSC `+0x18f6180`
+  and WebKit `+0x71746f`. This comparison scans stack memory; it is not a symbolized unwind.
+  It supports a recurring abort signature. No live stack and later dump were captured from the same
+  process to establish the transition from clipboard wait to abort. In the last batch, seven of nine
+  launches passed, one missed the handshake and one aborted during Calc open.
 - **Writer shutdown SIGSEGV** (`tests/test_command_rollback.py`, `command-rollback-refused`): seven runs,
   all **PASS**, office exit 0, **no dump**. Six were plain; the seventh kept a live X11 clipboard owner
   (`xclip`) for the whole run (the wrapper's 143 came from its own `pkill -f` matching its shell, after
@@ -4868,6 +5036,6 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
   same-title command runs and five matched-close runs with PropertyDeck, Undo/Redo and a cleared
   modified flag) all passed with no dump: **eighteen shutdown runs** without a recurrence.
 
-The recorded failures were intermittent (2/6 and 1/6 for the open, one shutdown fault), so six clean-ish
-trials and one shutdown run do not close item 102. They also give no new stack to attribute. Keep the
-reproducers and dump retention; the next recurrence is the evidence to compare.
+The later batch added ten passing Writer trials with no dump. None of the three **open** dumps is
+evidence about the **shutdown** fault. Keep the original reproducers and collect the first new stack
+with the pre-close state on recurrence; more clean shutdown counts alone cannot attribute a cause.

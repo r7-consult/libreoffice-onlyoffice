@@ -3,7 +3,7 @@
 Use a private display and an isolated PLUGINHOST_PROFILE_DIR with the packaged
 OXT installed. Set LO_PROGRAM, PLUGINHOST_PORT and PLUGINHOST_LOG. The script
 generates the plugin and sets PLUGINHOST_PLUGINS_DIR and PLUGINHOST_PLUGIN.
-Run with --ambiguous to exercise the rectangular multi-cell selection separately.
+Run with --ambiguous to exercise refusal of a discontiguous selection separately.
 """
 
 import argparse
@@ -88,7 +88,7 @@ def exercise(harness, office, doc, ambiguous):
     frame = controller.getFrame()
     frame.activate()
     sheet = controller.getActiveSheet()
-    target = sheet.getCellRangeByName("D4")
+    target = sheet.getCellRangeByName("E4" if ambiguous else "D4")
     neighbor = sheet.getCellRangeByName("C4")
     target.setFormula("=13+29")
     neighbor.setValue(19.25)
@@ -107,16 +107,24 @@ def exercise(harness, office, doc, ambiguous):
     prior_titles = undo.getAllUndoActionTitles()
     assert len(prior_titles) == 1 and not undo.isRedoPossible(), prior_titles
 
-    selected = sheet.getCellRangeByName("C4:D4") if ambiguous else target
-    assert controller.select(selected)
-    assert controller.getSelection().getRangeAddress() == selected.getRangeAddress()
+    if ambiguous:
+        areas = (neighbor.getRangeAddress(), target.getRangeAddress())  # C4 and E4
+        selected = doc.createInstance("com.sun.star.sheet.SheetCellRanges")
+        for area in areas:
+            selected.addRangeAddress(area, False)
+        assert controller.select(selected)
+        actual = controller.getSelection().getRangeAddresses()
+        assert len(actual) == 2 and all(area in actual for area in areas), actual
+    else:
+        assert controller.select(target)
+        assert controller.getSelection().getRangeAddress() == target.getRangeAddress()
     mark = harness.log_mark()
     harness.show_sidebar_deck(office, frame)
     handshakes = harness.wait_for_new_log(
         mark, lambda line: f"|protocol|handshake|{PLUGIN}|" in line, timeout=14,
     )
     assert handshakes, "No fresh Calc comment fixture handshake"
-    expected = ("requires a single selected cell",) if ambiguous else (THROW, "from a different command")
+    expected = ("selection must be a single rectangular cell range",) if ambiguous else (THROW, "from a different command")
     commands = check_commands(harness, mark, expected)
 
     assert annotations(sheet) == before_notes, annotations(sheet)
@@ -152,5 +160,5 @@ def run(ambiguous):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ambiguous", action="store_true", help="test multi-cell selection refusal")
+    parser.add_argument("--ambiguous", action="store_true", help="test discontiguous selection refusal")
     run(parser.parse_args().ambiguous)

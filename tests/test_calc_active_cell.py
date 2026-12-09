@@ -1,19 +1,7 @@
-"""Gate: `ApiWorksheet.GetActiveCell` returns the really selected Calc cell.
+"""Gate: GetActiveCell reads C3 both alone and as the rightmost cell in B3:C3.
 
-Date Picker, Icons, Pixabay, Random Cat and Serbian Text Converter call
-`Api.GetActiveSheet().GetActiveCell()` and then treat the result as an ApiRange
-(`GetValue`, `GetClassType`). The shim implemented `GetActiveCell` on top of the existing
-`calc.activeCell` native op, which returns the single selected cell as [col, row, title].
-No gate proved it on a real document yet.
-
-Hooks-off build: the fixture (tests/plugins/calc-active-cell) asserts every precondition
-in-command — the active cell is a range, it reads the seeded C3 value, an argument is refused —
-and throws on the first mismatch. A shim or native failure then shows up as a host.log
-"command|error" line and the marker never appears. The Python side reads the document through
-UNO:
-  1. A1 is "PASSED" -> every in-command assertion held on the selected cell.
-  2. exactly one Undo -> GetActiveCell + the single marker write is one physical edit.
-An API reply is never accepted as proof.
+The fixture checks the range type, C3 value and argument refusal inside callCommand.
+UNO verifies the selection, the marker written to A1 and its removal with one Undo.
 """
 import json
 import os
@@ -26,6 +14,7 @@ PLUGIN = "calc-active-cell"
 HANDSHAKE = "|protocol|handshake|" + PLUGIN + "|"
 MARKER = "PASSED"
 SEED = "seed-c3-value"
+NEIGHBOR = "neighbor-b3-value"
 
 
 def _close(doc):
@@ -37,37 +26,60 @@ def _close(doc):
             pass
 
 
+def _check_selection(office, doc, selection):
+    sheet = harness.sheet(doc)
+    controller = doc.getCurrentController()
+    frame = controller.getFrame()
+    assert controller.select(sheet.getCellRangeByName("C3")), "could not select C3"
+    if selection == "B3:C3":
+        # Shift+Left extends the selection but leaves its cursor at the starting cell.
+        harness.dispatch(office, frame, ".uno:GoLeftSel")
+    expected = sheet.getCellRangeByName(selection).AbsoluteName
+    actual = controller.getSelection().AbsoluteName
+    assert actual == expected, (actual, expected)
+    # Test-only diagnostic for the 25.2/25.8 prebuilts: after three header fields,
+    # the first sheet's view record starts with zero-based cursor column/row.
+    view_data = controller.getViewData()
+    fields = view_data.split(";") if isinstance(view_data, str) else []
+    assert len(fields) >= 4 and fields[3].startswith("2/2/"), (selection, "expected C3 cursor", view_data)
+
+    undo = doc.getUndoManager()
+    undo.clear()
+    assert harness.cell_string(doc, 0, "A1") == "", selection
+    mark = harness.log_mark()
+    harness.dispatch(office, frame, f"vnd.pluginhost:{PLUGIN}:check-active-cell")
+    outcomes = (["command", "ok", PLUGIN], ["command", "error", PLUGIN], ["command", "timeout", PLUGIN])
+    replies = harness.wait_for_new_log(mark, lambda line: line.split("|")[1:4] in outcomes, timeout=45)
+    assert replies and replies[0].split("|")[2] == "ok", (selection, harness.read_log_lines()[mark:][-8:])
+    marker = harness.cell_string(doc, 0, "A1")
+    assert marker == MARKER, (selection, marker)
+    titles = list(undo.getAllUndoActionTitles())
+    assert len(titles) == 1, (selection, titles)
+    undo.undo()
+    assert harness.cell_string(doc, 0, "A1") == "" and not undo.isUndoPossible(), selection
+    assert harness.cell_string(doc, 0, "C3") == SEED, selection
+    assert harness.cell_string(doc, 0, "B3") == NEIGHBOR, selection
+    return {"A1": marker, "undo_titles": titles}
+
+
 def _calc_pass(office):
+    mark = harness.log_mark()
     doc = office.new_document("calc")
     try:
         sheet = harness.sheet(doc)
-        controller = doc.getCurrentController()
-        # C3 is the active cell the fixture reads; A1 is where it reports success.
+        sheet.getCellRangeByName("B3").setString(NEIGHBOR)
         sheet.getCellRangeByName("C3").setString(SEED)
-        assert controller.select(sheet.getCellRangeByName("C3")), "could not select C3"
-        doc.getUndoManager().clear()
-        frame = controller.getFrame()
+        frame = doc.getCurrentController().getFrame()
         frame.activate()
-        mark = harness.log_mark()
         harness.show_sidebar_deck(office, frame, "PluginHostDeck")
         handshake = harness.wait_for_new_log(mark, lambda line: HANDSHAKE in line, timeout=30)
         assert handshake, f"No fresh handshake: {harness.read_log_lines()[mark:][-8:]!r}"
 
-        assert harness.wait_cell(doc, "A1", MARKER, timeout=45, exact=True) == MARKER, (
-            f"marker missing; log tail: {harness.read_log_lines()[mark:][-8:]!r}"
-        )
-
-        report = {
-            "A1": harness.cell_string(doc, 0, "A1"),
-            "undo_titles": list(doc.getUndoManager().getAllUndoActionTitles()),
-        }
+        registered = f"|protocol|contextMenu|{PLUGIN}|items=1"
+        assert harness.wait_for_new_log(mark, lambda line: registered in line, timeout=30), "fixture not ready"
+        return {selection: _check_selection(office, doc, selection) for selection in ("C3", "B3:C3")}
     finally:
         _close(doc)
-
-    ok = report.get("A1") == MARKER and len(report.get("undo_titles", [])) == 1
-    if not ok:
-        raise RuntimeError(f"Calc active cell gate failed: {json.dumps(report, indent=2)}")
-    return report
 
 
 def run():

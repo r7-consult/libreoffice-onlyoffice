@@ -18,7 +18,7 @@ from test_upstream_datepicker import current_calc, open_calc_via_ipc  # noqa: E4
 VALUE = "a\nb"  # embedded newline: single-cell reply must be byte-for-byte
 
 
-def _exercise(office, doc, label):
+def _exercise(office, doc, label, mark):
     """Seed VALUE in D11 and select it, exactly the original gate's single-cell newline case.
 
     The fixture reads the live selection and writes its three replies into A1/A2/A3, so the
@@ -30,7 +30,6 @@ def _exercise(office, doc, label):
     assert controller.select(sheet.getCellRangeByName("D11")), f"{label}: could not select D11"
     frame = controller.getFrame()
     frame.activate()
-    mark = harness.log_mark()
     _open_deck_and_wait(office, frame, mark)
     # The fixture writes its replies into A1/A2/A3; the single-cell reply must be byte-for-byte.
     report = harness.wait_cell(doc, "A1", "sep=", timeout=40)
@@ -66,10 +65,11 @@ def run(third_open):
     with harness.checked_office(timeout=90) as office:
         for index in (1, 2, 3):
             label = f"open{index}"
+            mark = harness.log_mark()
             doc = (open_calc_via_ipc(harness, office) if index == 3 and third_open == "ipc"
                    else _open_remote(office))
             try:
-                results[label] = _exercise(office, doc, label)
+                results[label] = _exercise(office, doc, label, mark)
             except BaseException:
                 _close(doc)  # Best effort only when the arm has already failed.
                 raise

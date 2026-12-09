@@ -485,13 +485,13 @@ one empty portion, Writer only (M)
   `matchCase` value, the undo-action count, and the host-log `command|ok`/`command|error` line
   (`tests/test_search_replace_live.py`, `tests/plugins/search-replace-live`).
 
-#### MLR-34 `ApiWorksheet.GetActiveCell` is the single selected Calc cell, not a multi-cell active range (M)
+#### MLR-34 `ApiWorksheet.GetActiveCell` returns the Calc cursor cell, not the selection bounds (M)
 - **Difference:** `Api.GetActiveSheet().GetActiveCell()` returns an `ApiRange` built from the existing
   `calc.activeCell` native op (`src/api_bridge.cxx`, `extension/js/api_shim.js`) as
-  `new ApiRange(sheet, cellAddress(col, row))`. The op **requires a 1×1 selection** and otherwise throws
-  `active cell requires a single selected cell`, so a selection of more than one cell is an error rather than a
-  collapsed range. Upstream ONLYOFFICE also answers with the single cursor cell, so this is the documented
-  contract and not a narrowing — but the host offers **no** multi-cell "active range" mode, and the method is
+  a command-tagged single-cell range. With a 1×1 selection the address is known. For a larger rectangle
+  the host reads `.uno:GoToCell` status on the frame and requires one view of the model, an absolute A1
+  address and a cursor inside the selected rectangle. Multiple areas, missing or unsupported status,
+  and oversized selections are refused. `GetSelection()` still returns the whole rectangle. The method is
   **Calc only** (the op is under the `calc.` namespace and is refused in a Writer session). `GetActiveCell()`
   takes **no arguments**; the shim throws `TypeError` for any argument. The returned value is a plain
   `ApiRange`, so only the range surface implemented in this host (`GetValue`, `SetValue`, `Clear`, `ForEach`,
@@ -500,6 +500,7 @@ one empty portion, Writer only (M)
   `GetClassType()` is `"range"` and whose `GetValue()` is `seed-c3-value`; `GetActiveCell("C3")` throws; and the
   command's single write (marker `PASSED` in `A1`) is exactly **one** Undo action. A wrong cell, a non-range
   object, an accepted argument, a successful call with no selection, or more than one Undo step is a failure.
+  Repeat with C3 active at the right of B3:C3 and a distinctive B3 value: the result must still be C3.
 - **Record:** the selected address, the value read through the returned range, the `GetClassType()` string, the
   refusal text for the argument, the marker cell, and the undo-action count
   (`tests/test_calc_active_cell.py`, `tests/plugins/calc-active-cell`).
