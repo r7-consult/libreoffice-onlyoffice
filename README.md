@@ -12,12 +12,14 @@
 
 ## Быстрый запуск в Calc
 
-Понадобятся LibreOffice **7.6 или новее**, Python 3 и пакет расширения. Поместите готовый пакет в `dist/pluginhost-linux_x86_64.oxt` или укажите путь к нему через `PH_OXT`. Если пакета ещё нет, см. [инструкцию по сборке для Linux](docs/LINUX_BUILD.md). Сам LibreOffice пересобирать не нужно.
+Целевая версия этой ветки — **LibreOffice 7.5.3.2**, Linux x86_64. Используйте OXT, собранный из этой ветки с соответствующим SDK: прежний OXT из `main` требует 7.6. Понадобится Python 3. См. [сборку для 7.5.3.2](docs/LINUX_BUILD.md) и [результаты в Writer и Calc, включая сбой при выходе из Calc](docs/RESULTS.md#linux-target-7532).
 
 1. Из корня репозитория запустите команду, указав каталог `program` своей установки LibreOffice:
 
    ```sh
-   LO_PROGRAM=/usr/lib/libreoffice/program ./run-calc.sh
+   export LO_PROGRAM=/opt/libreoffice7.5/program
+   export PH_OXT="$PWD/build/7.5.3.2/dist/pluginhost-linux_x86_64.oxt"
+   ./run-calc.sh
    ```
 
 2. Если появится окно приветствия, закройте его. В правой боковой панели Calc нажмите **Plugin Host**.
@@ -26,7 +28,7 @@
 При первом запуске скрипт устанавливает OXT в отдельный профиль. Для повторного запуска с уже установленной версией используйте `PH_INSTALL=0`: исходный OXT тогда не нужен, а установленная копия не обновляется. Если задавали `PH_PROFILE_DIR`, укажите тот же каталог. Перед переустановкой или выбором другого плагина закройте LibreOffice, запущенный с этим профилем.
 
 ```sh
-PH_INSTALL=0 LO_PROGRAM=/usr/lib/libreoffice/program ./run-calc.sh
+PH_INSTALL=0 ./run-calc.sh
 ```
 
 ## Примеры для Calc
@@ -39,7 +41,7 @@ PH_INSTALL=0 LO_PROGRAM=/usr/lib/libreoffice/program ./run-calc.sh
 
 ```sh
 PLUGINHOST_PLUGIN=datepicker PLUGINHOST_PLUGINS_DIR=/path/to/sdkjs-plugins/content \
-  LO_PROGRAM=/usr/lib/libreoffice/program ./run-calc.sh
+  ./run-calc.sh
 ```
 
 Выделите несколько ячеек, откройте **Plugin Host** и нажмите **Insert date**. В выделенных ячейках появится дата. Если флажок **Keep cell formatting** снят, плагин удаляет исходное оформление и примечания этих ячеек. Одно нажатие **Ctrl+Z** в Calc восстанавливает прежнее содержимое и оформление.
@@ -50,7 +52,7 @@ PLUGINHOST_PLUGIN=datepicker PLUGINHOST_PLUGINS_DIR=/path/to/sdkjs-plugins/conte
 
 ```sh
 PLUGINHOST_PLUGIN=chineseautoformattool PLUGINHOST_PLUGINS_DIR=/path/to/sdkjs-plugins/content \
-  LO_PROGRAM=/usr/lib/libreoffice/program ./run-calc.sh
+  ./run-calc.sh
 ```
 
 Введите в ячейку `你好,世界!`, выделите её, откройте **Plugin Host** и нажмите **Force Full-width**. Текст станет `你好，世界！`; **Ctrl+Z** в Calc вернёт исходный вариант. Для обратного преобразования используйте **Force Half-width**. Выделяйте только обычный текст: если хотя бы один знак изменится, плагин запишет значения во весь диапазон и может заменить формулу её результатом.
@@ -63,7 +65,7 @@ PLUGINHOST_PLUGIN=chineseautoformattool PLUGINHOST_PLUGINS_DIR=/path/to/sdkjs-pl
 
 ```sh
 PLUGINHOST_PLUGIN=example_add_comment_in_cell PLUGINHOST_PLUGINS_DIR=/path/to/sdkjs-plugins \
-  LO_PROGRAM=/usr/lib/libreoffice/program ./run-calc.sh
+  ./run-calc.sh
 ```
 
 Выделите **одну ячейку без примечания**, откройте **Plugin Host**, введите текст и нажмите **Add comment**. Появится примечание, а значение ячейки останется прежним. **Ctrl+Z** удалит примечание. Если выделено несколько ячеек или у ячейки уже есть примечание, хост отклонит операцию.

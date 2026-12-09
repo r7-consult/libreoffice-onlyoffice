@@ -2,6 +2,8 @@
 
 Target: Linux x86_64, prebuilt LibreOffice, GTK3 VCL on X11 (Xvfb in the gates). Open **Plugin Host** from the sidebar; the plugin runs in a separate WebKitGTK window. Sidebar docking is not a prerequisite for these tests.
 
+For the **7.5.3.2 branch**, see the [target package and action results](RESULTS.md#linux-target-7532). The tables below describe other packages and are not evidence for 7.5.3.2.
+
 ## Measured on the same hooks-off candidate
 
 Private OXT SHA-256: `203a2c2fbfe7295377114fc990c548b831c8c0c688e351bfa91000a2403fcd44`. [Results and run receipts](RESULTS.md#linux-oxt-loader-paths) identify the artifact, runtime and profiles.

@@ -3,12 +3,12 @@
 #
 # Uses the ubuntu-22.04 runner and installs the packages of docker/Dockerfile.linux with apt (no container, so
 # actions/checkout and artifact upload run as usual). The runner already has Node, so nodejs is not installed.
-# Jammy's LibreOffice is 7.3.x: it is enough to compile and link, not to install the .oxt (needs >= 7.6).
+# Use the target's official SDK, type registries and runtime, not Jammy's 7.3 SDK.
 # The workflow proves the native build, packaging, static checks, and source-only smoke tests; live UNO stages remain local/manual.
 name: build-linux
 on:
   push:
-    branches: [plugin-host-draft]
+    branches: ['7.5.3.2']
   pull_request:
   workflow_dispatch:
     inputs:
@@ -19,8 +19,8 @@ on:
         default: "OFF"
 
 env:
-  LO_SDK: /usr/lib/libreoffice/sdk
-  LO_PROGRAM: /usr/lib/libreoffice/program
+  LO_SDK: /opt/libreoffice7.5/sdk
+  LO_PROGRAM: /opt/libreoffice7.5/program
   PH_TEST_HOOKS: ${{ inputs.test_hooks }}
 
 jobs:
@@ -43,7 +43,21 @@ jobs:
             python3 zip unzip curl ca-certificates
           echo "LibreOffice package versions:"
           dpkg-query -W -f='${Package} ${Version}\n' libreoffice-dev libreoffice-core libwebkit2gtk-4.1-dev || true
-          ls -d "$LO_SDK" "$LO_PROGRAM" || true
+
+      - name: Extract the official LibreOffice 7.5.3.2 runtime and SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          base=https://downloadarchive.documentfoundation.org/libreoffice/old/7.5.3.2/deb/x86_64
+          stem=LibreOffice_7.5.3.2_Linux_x86-64_deb
+          curl -fsSLO --retry 3 "$base/$stem.tar.gz"
+          curl -fsSLO --retry 3 "$base/${stem}_sdk.tar.gz"
+          echo "f1d7159645f831e79e97f41fc3ccd81cefc18dd96de5424e994aa326e2d26760  $stem.tar.gz" | sha256sum -c -
+          echo "ecd04b274de67544cbea9b09e255c649b8b4ded856e2e2dc782dc6cde720ee21  ${stem}_sdk.tar.gz" | sha256sum -c -
+          tar xf "$stem.tar.gz"
+          tar xf "${stem}_sdk.tar.gz"
+          for deb in "$stem"/DEBS/*.deb "${stem}_sdk"/DEBS/*.deb; do dpkg-deb -x "$deb" target; done
+          sudo mv target/opt/libreoffice7.5 /opt/
+          "$LO_PROGRAM/soffice" --version
 
       - name: Fetch quickjs-ng
         run: bash scripts/fetch_quickjs.sh 2>&1 | tee fetch.log
@@ -70,6 +84,11 @@ jobs:
 
       - name: Pack OXT
         run: bash scripts/pack.sh 2>&1 | tee pack.log
+
+      - name: Register OXT on the target runtime
+        run: |
+          LIBREOFFICE="$LO_PROGRAM/soffice" UNOPKG="$LO_PROGRAM/unopkg" \
+            scripts/install-linux.sh --profile "$RUNNER_TEMP/lo753-profile"
 
       - name: Stage tests (Node tests, py_compile, Linux smoke)
         if: always()

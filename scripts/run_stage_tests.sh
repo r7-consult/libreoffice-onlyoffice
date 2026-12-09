@@ -7,8 +7,7 @@
 # This gate has been measured on the Linux host. It does not replace live office stages.
 #
 # NOT run here: tests/test_stage*.py. They start a real office and need an explicit runtime;
-# point LO_PROGRAM at a LibreOffice >=7.6 program directory (for the local verification tree:
-# /tmp/lo25fullroot/opt/libreoffice25.2/program) and run them with that tree's python.
+# point LO_PROGRAM at the target LibreOffice 7.5.3.2 program directory and use its Python.
 #
 # Settings: LO_SRC (optional) = a LibreOffice source tree; tests/check_xml.py uses it.
 #           Without it its schema check reports SKIPPED.

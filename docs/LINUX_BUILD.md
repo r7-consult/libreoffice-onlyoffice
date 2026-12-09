@@ -7,11 +7,11 @@ nobody has thought about it further.
 
 ## 1. Read this before you start
 
-- **LibreOffice version.** `extension/description.xml` requires LibreOffice >= 7.6. Ubuntu 22.04 (jammy) ships 7.3.x.
+- **LibreOffice version.** This branch targets the official Linux x86_64 LibreOffice **7.5.3.2** runtime and matching SDK. Ubuntu 22.04 (jammy) ships 7.3.x.
   The requirement uses the `LibreOffice-minimal-version` element, which is compared with the real version (the old
   `OpenOffice.org-minimal-version` element is compared with 4.1 on every build and would refuse the package everywhere).
   On jammy the library can compile, but `unopkg add` will refuse the package. Use Ubuntu 24.04, a LibreOffice from
-  the Document Foundation `.deb` packages, or another office >= 7.6 for the install and run steps. (Jammy and
+  the Document Foundation `.deb` packages, or another office >= 7.5.3.2 for the install and run steps. (Jammy and
   "7.3.x" are from memory, check with `apt-cache policy libreoffice-dev`.)
 - **Sidebar docking is blocked for the tested GTK3 runtimes.** The compiled `src/webhost_linux.cxx` attempts a
   `GtkPlug`, but LibreOffice 25.2.3.2 exposes no child X11 handle under GTK3/X11 or GTK3/XWayland. The backend
@@ -55,12 +55,23 @@ The defaults in the scripts are the Debian/Ubuntu layout: `LO_SDK=/usr/lib/libre
 
 Run from the repository root (`plugin-host/`). Use `bash scripts/...` so that file modes do not matter.
 
+For this branch install or unpack **both** the [7.5.3.2 Linux x86_64 runtime and SDK](https://downloadarchive.documentfoundation.org/libreoffice/old/7.5.3.2/deb/x86_64/) into the same tree. Set these variables first (adjust `root` for an extracted installation). Use a new build directory so newer generated headers cannot leak into this build:
+
+```bash
+root=/opt/libreoffice7.5
+export LO_PROGRAM="$root/program" LO_SDK="$root/sdk"
+export LIBREOFFICE="$LO_PROGRAM/soffice" UNOPKG="$LO_PROGRAM/unopkg"
+export PH_BUILD_DIR="$PWD/build/7.5.3.2" PH_TEST_HOOKS=OFF
+export PH_GEN_DIR="$PH_BUILD_DIR/gen" PH_DIST_DIR="$PH_BUILD_DIR/dist"
+export PH_OXT="$PH_DIST_DIR/pluginhost-linux_x86_64.oxt"
+```
+
 ```
 bash scripts/fetch_quickjs.sh        # third_party/quickjs-ng (checks a SHA-256, see the script header)
-bash scripts/gen_uno_headers.sh      # build/gen  (cppumaker, all types, takes a few minutes)
+bash scripts/gen_uno_headers.sh      # $PH_GEN_DIR (cppumaker, all types)
 bash scripts/build.sh                # Release build; PH_TEST_HOOKS=ON for a test build (default OFF)
-bash scripts/pack.sh                 # dist/pluginhost-linux_x86_64.oxt
-bash scripts/install-linux.sh --profile "$HOME/pluginhost-profile"
+bash scripts/pack.sh                 # $PH_OXT with the settings above
+bash scripts/install-linux.sh --profile "$HOME/pluginhost-profile" --oxt "$PH_OXT"
 ```
 
 Settings are environment variables: `LO_SDK`, `LO_PROGRAM`, `PH_GEN_DIR`, `PH_QUICKJS_DIR`, `PH_BUILD_DIR`,
@@ -81,13 +92,13 @@ the staging folder only. The tracked files stay the Windows ones. The library fi
 components file exactly as built: LibreOffice passes that `uri` to `osl::Module` unchanged and adds no `lib` prefix
 or `.so` suffix (`cppuhelper/source/shlib.cxx`).
 
-## 5. Install into a private test profile and start the office (requires LibreOffice >=7.6)
+## 5. Install into a private test profile and start the office (target: LibreOffice 7.5.3.2)
 
 ```
-bash scripts/install-linux.sh --profile "$HOME/pluginhost-profile"    # unopkg add --force
+bash scripts/install-linux.sh --profile "$HOME/pluginhost-profile" --oxt "$PH_OXT"
 export PLUGINHOST_LOG="$HOME/pluginhost.log"
 profile_uri=$(python3 scripts/profile-uri.py "$HOME/pluginhost-profile") || exit 1
-soffice "-env:UserInstallation=$profile_uri" --norestore --writer
+"$LO_PROGRAM/soffice" "-env:UserInstallation=$profile_uri" --norestore --writer
 ```
 
 - Close every office that uses the same profile before `install-linux.sh` or `uninstall-linux.sh`.

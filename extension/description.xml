@@ -15,6 +15,6 @@
          OpenOffice.org-minimal-version is compared with ReferenceOOoMajorMinor, which is 4.1 on every
          LibreOffice build, so "7.6" there would refuse the package everywhere
          (desktop/source/deployment/misc/dp_dependencies.cxx). -->
-    <l:LibreOffice-minimal-version value="7.6" d:name="LibreOffice 7.6"/>
+    <l:LibreOffice-minimal-version value="7.5.3.2" d:name="LibreOffice 7.5.3.2"/>
   </dependencies>
 </description>

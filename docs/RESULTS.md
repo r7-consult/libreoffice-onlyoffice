@@ -2,6 +2,38 @@
 
 Status on 2026-12-02: Linux, undocked WebKitGTK prototype. The historical matrix below spans different test builds. It is not a full certification of the current OXT. Receipt of plugin traffic, an interceptor attaching, and a user completing an action are distinct outcomes.
 
+### Linux target 7.5.3.2
+
+Built with the official 7.5.3.2 x86_64 SDK and type registries, test hooks OFF, then installed with that version's `unopkg` into isolated profiles. **Branch OXT SHA-256:** `3c6ced8e4ac29b88d9ddf7c100fc88cee0a96022ead23018887d09d451a24612`. Both the installer and the OXT require 7.5.3.2. The runtime confirmed registration. See [build instructions](LINUX_BUILD.md) and [physical action commands](TEST_MATRIX_LINUX_MACOS.md#repeat-a-gtk3x11-row). Tests used the unmodified `deploy/*.plugin` archives from marketplace revision `82f3349aaa9d6baa7201a4bf309d0763afd23cb8`, GTK3/X11, Xvfb and D-Bus.
+
+| Action on 7.5.3.2 | Observation | Shutdown |
+|---|---|---|
+| Writer Text Highlighter: Apply, Revert | Only the second `mark` changed cyan → yellow → cyan; document language round-tripped and the prior edit remained independently undoable. | Exit 0; no new dump. An earlier concurrent test could not reach AT-SPI before Apply; the verified run used a private `XDG_RUNTIME_DIR`. |
+| Calc Serbian Text Converter: Convert to Latin | B2 `Жена` → `Žena`, C2 remained the formula `="Жена"`, neighbours unchanged; one Undo and one Redo restored/reapplied the edit. | Exit 0; no new dump. |
+| Calc Date Picker: ISO Insert date | Numeric dates in B3:D3, one Undo, saved ODS reopened with dates and E3 formula intact. | **FAIL after document checks**: Office exited 134, new dump `08ff4b90-dfb2-4595-e81469ae-323b0c35.dmp`. |
+
+Local receipts: `build/lo753target/final-{highlight-private,serbian,date}.capture`; final OXT: `build/lo753target/dist-7.5.3.2/pluginhost-linux_x86_64.oxt`. The first Date Picker failure (`055cf647…`, dump `50257f10-8092-4515-c35061b8-d4fb4295.dmp`) had signal 11 with the exception instruction in `libatk-1.0.so.0` following accessibility warnings during close. Checking the GTK parent before attempting to dock eliminates the invalid GtkPlug attempt, **not** this shutdown fault. A generic-VCL diagnostic in a fresh profile did not reach a plugin handshake. No clean-exit claim for Date Picker or blanket 7.5 API compatibility.
+
+### LibreOffice 7.5.3.2: both Linux packages refused at installation (2026-12-09)
+
+Tested with the [official Linux x86_64 DEB archive](https://downloadarchive.documentfoundation.org/libreoffice/old/7.5.3.2/deb/x86_64/LibreOffice_7.5.3.2_Linux_x86-64_deb.tar.gz), build ID `9f56dff12ba03b9acd7730a5a481eea045e468f3`. Its own `unopkg` ran under Xvfb with a fresh user profile per package. Both unmodified OXTs declare `LibreOffice-minimal-version="7.6"` in `description.xml` (the dependency element's `value`).
+
+| Package | SHA-256 | `unopkg add` on 7.5.3.2 |
+|---|---|---|
+| `dist/pluginhost-linux_x86_64.oxt` | `9c078c3b4fd21baedf075d65f6c48a97d23d053f26d027c09e157da8215ddda9` | Exit 1: `unsatisfied dependencies` |
+| Text Highlighter demo candidate | `622897dc76e3a5440842c9b48e52f1ee0164b7e6b62232bc867500ca50af51ca` | Exit 1: `unsatisfied dependencies` |
+
+After the first refusal, `unopkg list org.example.pluginhost` reported `There is no such extension deployed`. This is a package installation result: neither Writer nor Calc plugin actions were reached. The project's installer also specifies a minimum of 7.6 in source; the native refusals above do not depend on that wrapper.
+
+To reproduce, set `LO_PROGRAM` to the extracted **7.5.3.2** `program` directory and `OXT` to the absolute package path. From the repository root:
+
+```sh
+profile=$(mktemp -d)
+profile_url=$(python3 scripts/profile-uri.py "$profile")
+xvfb-run -a "$LO_PROGRAM/unopkg" "-env:UserInstallation=$profile_url" add --suppress-license "$OXT"
+xvfb-run -a "$LO_PROGRAM/unopkg" "-env:UserInstallation=$profile_url" list org.example.pluginhost
+```
+
 ### Linux Calc: install and reuse a prebuilt extension
 
 Two negative controls distinguished a launcher failure from an extension failure. On 25.8.7.3, `install-linux.sh` targeting a new directory named `profile %41` passed a raw path in a file URL; `unopkg add` reported a configuration-layer parse error and aborted (134). Percent-encoding the URI let the **same binary and OXT** install in the intended directory. Separately, on an already installed 25.2.3.2 profile, `PH_INSTALL=0` with a nonexistent `PH_OXT` exited 1 before calling Calc.

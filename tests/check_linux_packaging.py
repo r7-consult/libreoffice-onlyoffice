@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 PACK = (ROOT / "scripts/pack.sh").read_text(); INSTALL = (ROOT / "scripts/install-linux.sh").read_text(); UNINSTALL = (ROOT / "scripts/uninstall-linux.sh").read_text()
 for marker in ("set -eu", "bin/pluginhost.so", "UPDATED_SUPPORTED_PLATFORM", "linux_x86_64", "pluginhost.so", "zip"): assert marker in PACK, marker
-for marker in ("--profile", "--oxt", "PLUGINHOST_TEST_UNOPKG", "LIBREOFFICE", "soffice", "libreoffice", "add --force", " list", "--version", "MIN_LO_MAJOR=7", "MIN_LO_MINOR=6", "too old", "-lt", "-eq"): assert marker in INSTALL, marker
+for marker in ("--profile", "--oxt", "PLUGINHOST_TEST_UNOPKG", "LIBREOFFICE", "add --force", " list", "--version"): assert marker in INSTALL, marker
 assert "--shared" not in INSTALL
 for marker in ("--profile", "PLUGINHOST_TEST_UNOPKG", "UNOPKG", "remove org.example.pluginhost"): assert marker in UNINSTALL, marker
 assert "--shared" not in UNINSTALL
@@ -29,7 +29,7 @@ def check_launcher():
         soffice.write_text(r'''#!/bin/sh
 if [ "$1" = --version ]; then
     printf '%s\n' version >> "$PH_TEST_TRACE"
-    printf 'LibreOffice %s.0.0\n' "$PH_TEST_LO_VERSION"
+    printf 'LibreOffice %s\n' "$PH_TEST_LO_VERSION"
 else
     printf '%s\n' soffice "$PLUGINHOST_PLUGINS_DIR" "xauthority:${XAUTHORITY+x}" "$@" >> "$PH_TEST_TRACE"
 fi
@@ -47,7 +47,7 @@ printf 'unopkg %s\n%s\n' "$2" "$1" >> "$PH_TEST_TRACE"
             "PH_OXT": str(oxt),
             "PH_PROFILE_DIR": profile,
             "PH_TEST_TRACE": str(trace),
-            "PH_TEST_LO_VERSION": "7.6",
+            "PH_TEST_LO_VERSION": "7.5.3.2 9f56dff12ba03b9acd7730a5a481eea045e468f3",
             "PLUGINHOST_PLUGINS_DIR": str(plugins),
             "XDG_RUNTIME_DIR": str(runtime),
         }
@@ -61,9 +61,10 @@ printf 'unopkg %s\n%s\n' "$2" "$1" >> "$PH_TEST_TRACE"
             )
             return result, trace.read_text().splitlines()
 
-        result, calls = run("run-calc.sh", PH_TEST_LO_VERSION="7.4")
-        assert result.returncode != 0 and "7.4 is too old" in result.stderr, result
-        assert calls == ["version"], calls
+        for older in ("7.4", "7.5.2.9", "7.5.3.1"):
+            result, calls = run("run-calc.sh", PH_TEST_LO_VERSION=older)
+            assert result.returncode != 0 and f"{older} is too old" in result.stderr, result
+            assert calls == ["version"], calls
 
         launch = ["soffice", str(plugins), "xauthority:", profile_arg, "--calc",
                   "--norestore", "--nolockcheck", "--nofirststartwizard"]

@@ -7,14 +7,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LO_PROGRAM="${LO_PROGRAM:-}"
-if [ -z "${LO_PROGRAM}" ]; then
-    if [ -x "/tmp/lo25fullroot/opt/libreoffice25.2/program/soffice" ]; then
-        LO_PROGRAM="/tmp/lo25fullroot/opt/libreoffice25.2/program"
-    else
-        LO_PROGRAM="/usr/lib/libreoffice/program"
-    fi
+if [ -z "${LO_PROGRAM:-}" ] && [ -x /opt/libreoffice7.5/program/soffice ]; then
+    LO_PROGRAM=/opt/libreoffice7.5/program
 fi
+LO_PROGRAM="${LO_PROGRAM:-/usr/lib/libreoffice/program}"
 SOFFICE="${LO_PROGRAM}/soffice"
 [ -x "${SOFFICE}" ] || { echo "ERROR: soffice not found: ${SOFFICE}" >&2; exit 1; }
 

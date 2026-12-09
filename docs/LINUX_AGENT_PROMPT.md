@@ -51,7 +51,7 @@ echo "$XDG_SESSION_TYPE"; ls /usr/lib/libreoffice/program/libvclplug_*
 python3 -c "import uno; print('uno ok')"
 ```
 
-LibreOffice must be **7.6 or newer** (`extension/description.xml`). The content-security policy needs WebKitGTK
+On the `7.5.3.2` branch, use **LibreOffice 7.5.3.2** and its matching SDK. The content-security policy needs WebKitGTK
 **2.36 or newer**. Report both. Then run `bash scripts/run_stage_tests.sh` (no office needed) and report its summary.
 
 ## Step 1. Ground truth with plain Python-UNO (no build)

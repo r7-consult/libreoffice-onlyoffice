@@ -210,6 +210,19 @@ bool WebHostLinux::tryPlug(Window parent)
 {
     if (!parent || !m_view)
         return false;
+    // On 7.5.3.2 the sidebar can expose an XID for an ordinary VCL window.
+    // gtk_plug_new() already attempts the attachment: checking afterwards
+    // creates and destroys a spurious GTK toplevel. Only embed in a known,
+    // in-process GtkSocket; otherwise keep the detached plugin window.
+    auto* window = gdk_x11_window_lookup_for_display(gdk_display_get_default(), parent);
+    gpointer widget = nullptr;
+    if (window)
+        gdk_window_get_user_data(window, &widget);
+    if (!GTK_IS_SOCKET(widget))
+    {
+        logEvent("webhost", "plug-rejected", "parent is not a GtkSocket");
+        return false;
+    }
     GtkWidget* plug = gtk_plug_new(parent);
     gtk_widget_realize(plug);
     if (!gtk_plug_get_embedded(GTK_PLUG(plug)))

@@ -1,5 +1,7 @@
 # Plugin host prototype P-1: active Linux plan
 
+**Branch `7.5.3.2`:** use LibreOffice 7.5.3.2 and its SDK as the target. Writer Highlighter and Calc Serbian Converter have passed on the target package. The next open target-specific gate is the Calc Date Picker shutdown after ODS reopen; preserve the first dump and distinguish it from historical 25.x failures. [Branch results](RESULTS.md#linux-target-7532).
+
 ## Current queue (2026-12-08)
 
 1. **Done — qualify the changed selection fixture on one artifact.** All seven same-profile IPC
