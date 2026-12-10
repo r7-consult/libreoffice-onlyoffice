@@ -494,9 +494,11 @@ void WebHostLinux::mapFolder(const std::string& hostName, const std::string& fol
 void WebHostLinux::onScriptMessage(WebKitUserContentManager*, WebKitJavascriptResult* result, gpointer data)
 {
     auto* self = static_cast<WebHostLinux*>(data);
+    // script-message-received lends result for the duration of this callback.
     JSCValue* value = webkit_javascript_result_get_js_value(result);
     gchar* text = jsc_value_to_string(value);
-    if (text && self->m_onMessage)
+    // The injected runtime also runs on the host's fallback HTML. That page is not a plugin.
+    if (!self->m_failurePage && text && self->m_onMessage)
     {
         try
         {
@@ -508,7 +510,6 @@ void WebHostLinux::onScriptMessage(WebKitUserContentManager*, WebKitJavascriptRe
         }
     }
     g_free(text);
-    webkit_javascript_result_unref(result);
 }
 
 void WebHostLinux::onModalMessage(WebKitUserContentManager*, WebKitJavascriptResult* result, gpointer data)
@@ -977,7 +978,9 @@ gboolean WebHostLinux::onLoadFailed(WebKitWebView*, WebKitLoadEvent event, gchar
     int attempt = self->m_load.attempt();
     // A missing/unservable resource is not a renderer crash; classify it so the log and budget say so.
     self->applyLoadAction(self->m_load.loadFailed(url, attempt), url, FailureKind::Resource);
-    return FALSE;
+    // The host owns recovery for this view. Propagating load-failed lets WebKit's
+    // default handler navigate to its stock error page over our retry or failure HTML.
+    return TRUE;
 }
 
 void WebHostLinux::onWebProcessTerminated(WebKitWebView*, WebKitWebProcessTerminationReason reason, gpointer data)
@@ -1048,9 +1051,9 @@ void WebHostLinux::showFailurePage(const std::string& url)
     const std::string html =
         "<!doctype html><meta charset=\"utf-8\"><body style=\"font:14px sans-serif;margin:1.5em;color:#222\">"
         "<h2 style=\"margin:0 0 .4em\">Plugin host could not load the plugin</h2>"
-        "<p>The web renderer was restarted twice and still failed.</p>"
+        "<p>Could not display the following plugin page:</p>"
         "<p style=\"color:#666;word-break:break-all\">" + escaped + "</p>"
-        "<p>Close and reopen the PluginHost deck, or restart LibreOffice. Details are in the plugin log.</p>"
+        "<p>Close and reopen the Plugin Host deck to try again. Details are in the plugin log.</p>"
         "</body>";
     m_failurePage = true;
     logEvent("webhost", "failure-page", url);

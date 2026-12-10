@@ -3,24 +3,22 @@
 #
 # Override defaults when using another LibreOffice/profile, for example:
 #   LO_PROGRAM=/usr/lib/libreoffice/program ./run-calc.sh
+#   LO_EXECUTABLE=/usr/local/bin/alteroffice ./run-calc.sh
 #   PH_PROFILE_DIR="$HOME/.config/libreoffice-pluginhost" ./run-calc.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -z "${LO_PROGRAM:-}" ] && [ -x /opt/libreoffice7.5/program/soffice ]; then
-    LO_PROGRAM=/opt/libreoffice7.5/program
-fi
-LO_PROGRAM="${LO_PROGRAM:-/usr/lib/libreoffice/program}"
-SOFFICE="${LO_PROGRAM}/soffice"
+paths=$(python3 "$ROOT/scripts/office_paths.py")
+eval "$paths"
+SOFFICE=$LO_EXECUTABLE
 [ -x "${SOFFICE}" ] || { echo "ERROR: soffice not found: ${SOFFICE}" >&2; exit 1; }
 
 # The bundled component links against LibreOffice-private libraries that are not
 # installed in the system loader path. Put the selected LO program directory
 # first while preserving any caller-provided paths.
-if [ -n "${LD_LIBRARY_PATH:-}" ]; then
-    export LD_LIBRARY_PATH="${LO_PROGRAM}:${LD_LIBRARY_PATH}"
-else
-    export LD_LIBRARY_PATH="${LO_PROGRAM}"
+if [ "$LO_PRODUCT" = LibreOffice ]; then
+    export LD_LIBRARY_PATH="${LO_PROGRAM}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export SAL_USE_VCLPLUGIN="${SAL_USE_VCLPLUGIN:-gtk3}"
 fi
 
 # Use the bundled fixtures unless the caller selects another plugin directory.
@@ -44,7 +42,6 @@ if [ -z "${XAUTHORITY:-}" ]; then
         export XAUTHORITY="$COOKIE"
     fi
 fi
-export SAL_USE_VCLPLUGIN="${SAL_USE_VCLPLUGIN:-gtk3}"
 export GDK_BACKEND="${GDK_BACKEND:-x11}"
 export PLUGINHOST_DATA_DIR="${PLUGINHOST_DATA_DIR:-/tmp/lo-pluginhost-data-current}"
 export PLUGINHOST_LOG="${PLUGINHOST_LOG:-/tmp/pluginhost-live.log}"
@@ -53,10 +50,9 @@ export PLUGINHOST_LOG="${PLUGINHOST_LOG:-/tmp/pluginhost-live.log}"
 # Set PH_INSTALL=0 to reuse an already-installed copy without running unopkg.
 if [ "${PH_INSTALL:-1}" = "1" ]; then
     OXT="${PH_OXT:-${ROOT}/dist/pluginhost-linux_x86_64.oxt}"
-    UNOPKG="${LO_PROGRAM}/unopkg"
     [ -x "${UNOPKG}" ] || { echo "ERROR: unopkg not found: ${UNOPKG}" >&2; exit 1; }
-    # Always run the installer's real LibreOffice version check for this launcher.
-    LIBREOFFICE="${SOFFICE}" UNOPKG="${UNOPKG}" env -u PLUGINHOST_TEST_UNOPKG \
+    # Identify the selected suite before installing into its profile.
+    LO_EXECUTABLE="${SOFFICE}" UNOPKG="${UNOPKG}" env -u PLUGINHOST_TEST_UNOPKG \
         "${ROOT}/scripts/install-linux.sh" --profile "${PROFILE_DIR}" --oxt "${OXT}"
 fi
 

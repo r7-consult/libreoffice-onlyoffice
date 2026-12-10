@@ -67,7 +67,8 @@ def _require_linux_display():
 def linux_plugin_environment():
     """The variables the panel reads; subprocess.Popen drops the parent's last profile exports."""
     env = dict(os.environ)
-    env.setdefault("SAL_USE_VCLPLUGIN", "gtk3")
+    if Path(_soffice_executable()).resolve().name != "aoffice":
+        env.setdefault("SAL_USE_VCLPLUGIN", "gtk3")
     env.setdefault("GDK_BACKEND", "x11")
     return env
 
@@ -276,12 +277,19 @@ def show_sidebar_deck(office, frame, deck_id="PluginHostDeck"):
     only the restore fallback works), so the controller API is tried first and the dispatch
     is kept as a fallback for older trees where it is the working route.
     """
+    unavailable = False
     try:
         controller = frame.getController()
         sidebar = controller.getSidebar()
         if sidebar:
-            sidebar.getDecks().getByName(deck_id).activate(True)
-            return
+            decks = sidebar.getDecks()
+            unavailable = deck_id not in decks.getElementNames()
+            if not unavailable:
+                decks.getByName(deck_id).activate(True)
+                return
     except Exception:  # noqa: BLE001 - fall back to the dispatch route
         pass
+    if unavailable:
+        # 7.5.3.2 Impress aborts if the missing PluginHostDeck is dispatched.
+        raise RuntimeError(f"Sidebar deck {deck_id} is not registered for this frame")
     dispatch(office, frame, f".uno:SidebarDeck.{deck_id}")

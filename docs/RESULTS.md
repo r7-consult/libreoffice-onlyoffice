@@ -5071,3 +5071,337 @@ hooks off, GTK3 under Xvfb and a private D-Bus session.
 The later batch added ten passing Writer trials with no dump. None of the three **open** dumps is
 evidence about the **shutdown** fault. Keep the original reproducers and collect the first new stack
 with the pre-close state on recurrence; more clean shutdown counts alone cannot attribute a cause.
+
+### R7: проверка только открытия 85 пакетов
+
+LibreOffice 7.5.3.2 Linux x86_64, OXT `4df0e2ac8486e0f66d334a6df7fd35e4d57025003a1c1e2d30130f49609e04fb` ([сборка](../build/r7-runs/open-only._zxnei6_/setup.json)). Для каждой поставки — пустой документ, отдельный профиль и только открытие Plugin Host. **Окно создано для 85/85; 81/85 завершили загрузку страницы и рукопожатие.** В течение 15 секунд `r7c-chatllm`, `slider-diagram` и `slider-query` ответили на рукопожатие, но WebKit не сообщил о завершении загрузки; для `youtube` не получен ни один из двух сигналов. Это ограниченное по времени наблюдение, не доказательство окончательного отказа. [Все 85 результатов](../build/r7-runs/open-only._zxnei6_/summary.jsonl) · [Команда повтора](R7_CATALOG.md#быстрая-проверка-открытия).
+
+**Уточнение для `slider-query` 09.26.03.02:** при `R7_OPEN_SECONDS=45 python3 tests/test_r7_open.py slider-query` в свежем профиле Calc на том же OXT подтверждена ошибка входной страницы. Через 78 мс после создания окна запрос `pluginhost://slider-query.plugin.invalid/index.html` завершился с `plugin resource not found`; хост показал `failure-page`, а через 4 мс зарегистрировал рукопожатие. За 45,08 с успешной загрузки не было. Установленный `config.json` указывает `variations[0].url = index.html`, но такого файла в пакете нет. `store.commercial.landingUrl` — внешняя страница продукта, а не файл запуска. [Хронология](../build/r7-runs/open-only.yqw9zqej/slider-query/host.log) · [Результат проверки](../build/r7-runs/open-only.yqw9zqej/slider-query/open.json).
+
+**Уточнение для `r7c-chatllm`: открытие подтверждено.** `R7_OPEN_SECONDS=45 python3 tests/test_r7_open.py r7c-chatllm` в свежем профиле Writer на том же OXT завершился с кодом 0 за 2,0 с наблюдения. В [журнале](../build/r7-runs/open-only.5ol68hdn/r7c-chatllm/host.log) после создания окна в `18:45:01.245` зарегистрированы рукопожатие в `18:45:01.579` и `webhost|loaded` в `18:45:01.690`. Ошибок загрузки в журнале нет. Причина отсутствия `loaded` в [первом прогоне](../build/r7-runs/open-only._zxnei6_/r7c-chatllm/host.log) не установлена. С учётом этого повтора открытие подтверждено хотя бы один раз для 82 из 85 пакетов на этой сборке. [Результат теста](../build/r7-runs/open-only.5ol68hdn/summary.jsonl).
+
+**Уточнение для `slider-diagram` 10.0.0: открылось окно хоста со страницей ошибки.** В свежем профиле Impress 7.5.3.2 на том же OXT `R7_OPEN_SECONDS=45 python3 tests/test_r7_open.py slider-diagram` вернул код 1 (`failure-page`). В установленном `config.json` для `slide` указан `variations[0].url = plugin-main.html`; проверка `stat` подтвердила отсутствие этого файла. В [журнале](../build/r7-runs/open-only.82z05e27/slider-diagram/host.log) в `18:45:57.974` запрос `plugin-main.html` завершился с `plugin resource not found`, в `18:45:58.019` хост показал `failure-page`, в `18:45:58.024` зарегистрировал рукопожатие. За 45,06 с успешной загрузки не было. [Результат](../build/r7-runs/open-only.82z05e27/summary.jsonl) · [Сборка](../build/r7-runs/open-only.82z05e27/setup.json). Итог остаётся 82 из 85: у двух пакетов Slider отсутствует входной файл, для YouTube загрузка не подтверждена.
+
+#### Страница ошибки хоста больше не регистрирует рукопожатие
+
+В Linux-обработчике `WebHostLinux::onScriptMessage` сообщения не передаются в протокол плагина, пока отображается страница ошибки хоста. Успешная страница по-прежнему может отправить рукопожатие до события `loaded`.
+
+Проверка двух установленных пакетов в отдельных свежих профилях LibreOffice 7.5.3.2, на [одном кандидатном OXT](../build/r7-runs/open-only.zkdw2nkx/setup.json), SHA-256 `fdd089cee6f77dbd122b2ac69743c5485eac6fbaa57eefb8851fa40e784187ac`:
+
+| Пакет | Загрузка | Рукопожатие |
+|---|---|---|
+| [Slider Diagram, Impress](../build/r7-runs/open-only.zkdw2nkx/slider-diagram/host.log) | Отсутствует `plugin-main.html`; хост показал `failure-page` | Нет за 45,12 с наблюдения (на [прежней сборке](../build/r7-runs/open-only.82z05e27/slider-diagram/host.log) было после `failure-page`) |
+| [Hello World, Writer](../build/r7-runs/open-only.zkdw2nkx/hello-world/host.log) | `loaded` в 18:53:54.059 | Есть, в 18:53:53.777 |
+
+С `PH_OXT`, указывающим на `build/r7-catalog/failure-page-host-dist/pluginhost-linux_x86_64.oxt`, команда `R7_OPEN_SECONDS=45 python3 tests/test_r7_open.py slider-diagram hello-world` вернула 1: открытие отсутствующей страницы ожидаемо не прошло. [Оба результата](../build/r7-runs/open-only.zkdw2nkx/summary.jsonl) соответствуют проверке исправления. Остальные пакеты на этом OXT не перепроверялись.
+
+#### Полный каталог после исправления страницы ошибки
+
+Проверены все 85 установленных пакетов, каждый в отдельном свежем профиле LibreOffice 7.5.3.2 Linux x86_64. На [OXT `fdd089cee6f77dbd122b2ac69743c5485eac6fbaa57eefb8851fa40e784187ac`](../build/r7-runs/open-only.nfamf3xt/setup.json) все 85 создали окно; **82 завершили загрузку и рукопожатие за один прогон**. [Сравнение по идентификаторам](../build/r7-runs/open-only.nfamf3xt/comparison.json) с прежним OXT `4df0e2ac…` ([полный прогон](../build/r7-runs/open-only._zxnei6_/summary.jsonl) и [повтор `r7c-chatllm`](../build/r7-runs/open-only.5ol68hdn/summary.jsonl)): набор открывшихся пакетов совпал, потерь и новых открытий нет.
+
+| Пакет | Результат на новом OXT | Рукопожатия в журнале |
+|---|---|---|
+| [Slider Diagram · Impress](../build/r7-runs/open-only.nfamf3xt/slider-diagram/host.log) | Нет `plugin-main.html`; показана страница ошибки | 0 |
+| [Slider Query · Calc](../build/r7-runs/open-only.nfamf3xt/slider-query/host.log) | Нет `index.html`; показана страница ошибки | 0 |
+| [YouTube · Writer](../build/r7-runs/open-only.nfamf3xt/youtube/host.log) | За 45,08 с нет события `loaded` | 0 |
+
+[Все 85 результатов](../build/r7-runs/open-only.nfamf3xt/summary.jsonl). Код выхода 1 соответствует трём неоткрывшимся пакетам. Проверка касается только открытия. Команда из корня проекта:
+
+```bash
+R7_OPEN_SECONDS=45 LO_PROGRAM="$PWD/build/lo753target/root/opt/libreoffice7.5/program" \
+  PH_OXT="$PWD/build/r7-catalog/failure-page-host-dist/pluginhost-linux_x86_64.oxt" \
+  PLUGINHOST_PLUGINS_DIR="$HOME/.local/share/PluginHost/plugins" python3 tests/test_r7_open.py
+```
+
+### Qt5 VCL: первое открытие в Writer 7.5.3.2
+
+На ветке `qt.7.5` проверен существующий OXT `fdd089cee6f77dbd122b2ac69743c5485eac6fbaa57eefb8851fa40e784187ac` без замены браузера: свежий профиль официального Writer 7.5.3.2, Xvfb, `SAL_USE_VCLPLUGIN=qt5 QT_QPA_PLATFORM=xcb GDK_BACKEND=x11`. [Проба](../build/r7-runs/qt5-review-probe.py) выбрала `soffice.bin` по URI профиля и проверила `/proc/<pid>/maps`: единственная библиотека VCL-плагина — `libvclplug_qt5lo.so`. При открытии Hello World родитель не оказался `GtkSocket`; [хост](../build/r7-runs/qt5-review.um0djwod/host.log) выбрал `mode=floating`, зарегистрировал рукопожатие и `loaded`. `xdotool search --onlyvisible` нашёл окно `Plugin Host` (XID `4194318`), после закрытия проверка завершилась с кодом 0. [Снимок](../build/r7-runs/qt5-review.um0djwod/open.json) · [Журнал запуска](../build/r7-runs/qt5-review-probe.log).
+
+Это открытие одного плагина с WebKitGTK внутри процесса Office на X11. Работу на сборке заказчика, в закреплённой панели, на native Wayland или без установленных библиотек GTK этот опыт не подтверждает. Сравнение 82/85 выше относится к VCL `gtk3`.
+
+### ADR-004: штатный AlterOffice запускается с Qt5; открытие Plugin Host заблокировано
+
+Проверено 2026-12-09 на Linux x86_64 / Xvfb с раздельными профилями Writer и Impress. Кандидат `build/r7-catalog/failure-page-host-dist/pluginhost-linux_x86_64.oxt`, SHA-256 `fdd089cee6f77dbd122b2ac69743c5485eac6fbaa57eefb8851fa40e784187ac`; оба пакета из ревизии `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`. Для повторения из корня проекта:
+
+```sh
+export LO_EXECUTABLE=/usr/local/bin/alteroffice
+export PH_OXT="$PWD/build/r7-catalog/failure-page-host-dist/pluginhost-linux_x86_64.oxt"
+export PLUGINHOST_PLUGINS_DIR="$HOME/.local/share/PluginHost/plugins"
+SAL_USE_VCLPLUGIN=qt5 QT_QPA_PLATFORM=xcb python3 tests/test_r7_open.py --smoke
+```
+
+- **AlterOffice 2026.2.1.1**, build `6d96de8aff889cb0e33766577a7a2a9f4fe0f9d5`: `unopkg list` подтвердил регистрацию OXT. В [первом прогоне](../build/r7-runs/open-only.bmkckej1/hello-world/office.log) ошибка возникла при выборе `PluginHostDeck`, до создания окна и рукопожатия. Отдельно: при завершении Impress — статус 134. В [проверке с Qt/xcb](../build/r7-runs/open-only.14yxzdjj/summary.jsonl) `/proc` для каждого профиля показал только VCL `qt5`, а список доступных панелей в обоих редакторах был пуст. При [запуске Writer без SAL_USE_VCLPLUGIN](../build/r7-runs/open-only.0tfdrawh/summary.jsonl) также загружен `qt5`. Версия GTK, движок JavaScript и работоспособность плагинов не выводятся из этих наблюдений.
+- **Диагностика, не решение:** попытка открыть пустую панель командой `.uno:Sidebar` привела к `Signal 6` в [Writer](../build/r7-runs/open-only.mz0c0qpc/hello-world/office.log) и [Impress](../build/r7-runs/open-only.mz0c0qpc/slider-diagram/office.log). Тест оставляет отсутствующую панель явной ошибкой. Открытие каталога на AlterOffice не запускалось.
+- **Контроль LibreOffice 7.5.3.2, Qt5/xcb**, тот же OXT: [exit 0, результаты](../build/r7-runs/open-only._hwk4s2i/summary.jsonl). Hello World: отображённое окно, `loaded`, рукопожатие, фокус перешёл в плагин и обратно в Writer. Закрытие документа убрало окно; в новом документе появилось окно с новым рукопожатием. Slider Diagram: окно с ошибкой отсутствующего `plugin-main.html`, без `loaded` и рукопожатия за 15 секунд. Оба редактора штатно завершились. Проверка не имитирует закрытие кнопкой заголовка; документ не редактировался, Undo не применим.
+### ADR-004: регистрация Sidebar и контекст активного окна AlterOffice
+
+[Диагностический скрипт](../tests/probe_sidebar_registration.py) прочитал конфигурацию UNO из запущенного AlterOffice 2026.2.1.1 в тех же двух профилях `open-only.14yxzdjj`, без повторной установки OXT и без команды открытия панели. В обоих процессах подтверждены VCL `qt5` и активность проверяемого окна.
+
+| Профиль | Модуль и контекст по событию контроллера | Конфигурация → панели активного окна |
+|---|---|---|
+| [Writer, Hello World](../build/r7-runs/open-only.14yxzdjj/hello-world/sidebar-frame.json) | `com.sun.star.text.TextDocument` / `Text` | 15 дек и 53 панели в реестре → `frame_decks: []` |
+| [Impress, Slider Diagram](../build/r7-runs/open-only.14yxzdjj/slider-diagram/sidebar-frame.json) | `com.sun.star.presentation.PresentationDocument` / `DrawPage` | 15 дек и 53 панели в реестре → `frame_decks: []` |
+
+У `PluginHostDeck` и `PluginHostPanel` одинаковые `ContextList`: `WriterVariants, any, visible`, `Calc, any, visible`, `Impress, any, visible`; `DeckId` панели равен `PluginHostDeck`, `ImplementationURL` ведёт к `private:resource/toolpanel/org.example.pluginhost/PluginHostPanel`. Встроенная `PropertyDeck` с `any, any, visible` также присутствует в реестре и отсутствует в списке окна. Таким образом, регистрация XCU дошла до живой конфигурации, а замена `Text` или `DrawPage` в правилах плагина не объяснила бы отсутствие встроенной деки. Причина пустого списка на уровне окна не установлена. После чтения данных завершение процессов не прошло проверку: Writer — статус 139, Impress — 134, без новых дампов профилей. Плагины в этом опыте не открывались.
+### ADR-004: контроль в новых профилях AlterOffice без OXT
+
+Тот же `tests/probe_sidebar_registration.py`, AlterOffice 2026.2.1.1, Xvfb, Qt5/xcb и те же способы открытия документов. Для каждого редактора создан отдельный профиль в новом каталоге `build/r7-runs/adr004-control-no-oxt`; `unopkg` не запускался. Сравнение живой конфигурации с профилями `open-only.14yxzdjj`:
+
+| Активное окно / контекст | Реестр: деки / панели (без OXT → с OXT) | `Sidebar.Decks.ElementNames` (без OXT → с OXT) |
+|---|---|---|
+| Writer / `Text` | [14 / 52](../build/r7-runs/adr004-control-no-oxt/writer.json) → [15 / 53](../build/r7-runs/open-only.14yxzdjj/hello-world/sidebar-frame.json) | `[]` → `[]` |
+| Impress / `DrawPage` | [14 / 52](../build/r7-runs/adr004-control-no-oxt/impress.json) → [15 / 53](../build/r7-runs/open-only.14yxzdjj/slider-diagram/sidebar-frame.json) | `[]` → `[]` |
+
+Во всех четырёх случаях окно активно, фактический VCL — `qt5`, а `PropertyDeck` присутствует в реестре. Без OXT отсутствуют именно `PluginHostDeck` и `PluginHostPanel` из проверяемых записей. Пустой список дек воспроизводится без Plugin Host; это не доказывает, что в обычном графическом сеансе боковая панель недоступна. После чтения данных [Writer](../build/r7-runs/adr004-control-no-oxt/writer.log) завершился со статусом 139, [Impress](../build/r7-runs/adr004-control-no-oxt/impress.log) — 134, новых дампов профилей нет. Те же статусы наблюдались с OXT. Критерии открытия плагинов не достигнуты.
+### ADR-004: штатная панель «Свойства» на рабочем столе AlterOffice Writer
+
+Свежий профиль `build/r7-runs/adr004-real-desktop/profile`, без OXT. Штатный `/usr/local/bin/alteroffice --writer`, рабочий стол GNOME/XWayland `:2` (не Xvfb), Qt5/xcb. Во всех трёх измерениях один документ «Без имени 1», PID `2703870`, XID `33554456`. В живом реестре 14 дек, `PropertyDeck` присутствует, `PluginHostDeck` отсутствует.
+
+| Действие | Видимое состояние | `Sidebar.Decks.ElementNames` активного окна |
+|---|---|---|
+| Запустить Writer | [Боковой панели нет](../build/r7-runs/adr004-real-desktop/before.png) | [`[]`](../build/r7-runs/adr004-real-desktop/start.json) |
+| Активировать штатный пункт «Вид → Боковая панель» через действие элемента интерфейса | [Справа появилась полоса значков](../build/r7-runs/adr004-real-desktop/after.png) | [7 дек, включая `PropertyDeck`](../build/r7-runs/adr004-real-desktop/after.json) |
+| Активировать кнопку «Свойства (Ctrl+Alt+1)» на этой полосе | [Развёрнута панель «Свойства»: «Стиль», «Символы», «Абзац»](../build/r7-runs/adr004-real-desktop/properties.png) | [Те же 7 дек](../build/r7-runs/adr004-real-desktop/properties.json) |
+
+Использованы действия доступности самих элементов GUI, без прямой диспетчеризации `.uno:Sidebar`. В этом Writer пустой список до включения боковой панели не означает отсутствия зарегистрированных дек; после включения список уже заполнен, даже когда видна только полоса значков. Окно оставлено открытым. Результат не проверяет Plugin Host, Impress или завершение процесса.
+### ADR-004: Hello World открыт в AlterOffice Writer на рабочем столе
+
+AlterOffice 2026.2.1.1, GNOME/XWayland `:2`, Qt5/xcb. Кандидат `build/r7-catalog/failure-page-host-dist/pluginhost-linux_x86_64.oxt` (SHA-256 `fdd089cee6f77dbd122b2ac69743c5485eac6fbaa57eefb8851fa40e784187ac`) установлен штатным `unopkg` в новый профиль `build/r7-runs/adr004-desktop-oxt/profile`: [регистрация](../build/r7-runs/adr004-desktop-oxt/install.log). Плагин `hello-world` 1.0.1 из установленного каталога. Первый раздельный замер сохранил пустой список, но при следующем подключении активное окно уже не было доступно. Повторный запуск в том же изолированном профиле выполнил чтение и активацию в одном соединении UNO.
+
+1. Writer (PID `2713551`, XID `33554452`): [список дек пуст до открытия](../build/r7-runs/adr004-desktop-oxt/cycle.json). Действие доступности штатного пункта **Вид → Боковая панель** вернуло `true`.
+2. То же окно: [после открытия UNO перечислил 9 записей](../build/r7-runs/adr004-desktop-oxt/activate.json), в том числе `PluginHostDeck`; `activate(True)` для этой деки вернулся успешно.
+3. [Журнал хоста](../build/r7-runs/adr004-desktop-oxt/host.log): `mode=floating`, `created|hello-world`, `handshake|hello-world` в 22:33:56.636, затем `webhost|loaded` в 22:33:56.791. [Окно](../build/r7-runs/adr004-desktop-oxt/window.json) `Plugin Host` принадлежит тому же PID; на [снимке](../build/r7-runs/adr004-desktop-oxt/hello-world.png) видны заголовок Hello World, поле `No text selected` и чеклист плагина.
+
+Подтверждено первое открытие, а не только активация деки. Окно оставлено открытым. Переключение фокуса, закрытие/повторное открытие, завершение Office и отрицательный контроль Slider Diagram в Impress этим опытом не проверялись. Документ не изменялся.
+### ADR-004: два контроля AlterOffice на рабочем столе через повторяемый runner
+
+`tests/test_r7_open.py --desktop --smoke` использует текущий дисплей и сессионную шину, запускает редакторы последовательно в разных новых профилях и ищет видимое окно `Plugin Host` по PID редактора. Для AlterOffice при пустом списке дек runner один раз активирует штатный пункт **Вид → Боковая панель**, ждёт появления дек и активирует `PluginHostDeck`. При повторном открытии уже включённая панель не переключается. Воспроизведение на XWayland из корня проекта (с действующими `DISPLAY` и `XAUTHORITY` рабочего стола):
+
+```sh
+LO_EXECUTABLE=/usr/local/bin/alteroffice SAL_USE_VCLPLUGIN=qt5 QT_QPA_PLATFORM=xcb \
+  PH_OXT="$PWD/build/r7-catalog/failure-page-host-dist/pluginhost-linux_x86_64.oxt" \
+  PLUGINHOST_PLUGINS_DIR="$HOME/.local/share/PluginHost/plugins" \
+  python3 tests/test_r7_open.py --desktop --smoke
+```
+
+AlterOffice 2026.2.1.1, дисплей `:2`; [параметры и SHA-256 OXT](../build/r7-runs/open-only.mn72ix4_/setup.json), [профили, фактический VCL `qt5`, ревизии и сводка](../build/r7-runs/open-only.mn72ix4_/summary.jsonl). **Итог: код 1.**
+
+- **Hello World / Writer:** [рукопожатие и `loaded` в двух разных документах](../build/r7-runs/open-only.mn72ix4_/hello-world/host.log). Подтверждены видимое окно, фокус в плагине и затем обратно в документе, исчезновение окна при закрытии документа и открытие в новом. Отдельно: [при завершении](../build/r7-runs/open-only.mn72ix4_/hello-world/office.log) `corrupted double-linked list`, статус 134, новых дампов профиля нет. Это не чистое завершение.
+- **Slider Diagram / Impress:** диагностическое открытие пустой презентации через remote UNO. В списке появилась `PluginHostDeck`. [Журнал](../build/r7-runs/open-only.mn72ix4_/slider-diagram/host.log) зафиксировал отсутствие `plugin-main.html` и `failure-page`, без успешной загрузки или рукопожатия. К концу 15-секундного наблюдения видимого окна этого PID уже не было; [процесс аварийно завершился](../build/r7-runs/open-only.mn72ix4_/slider-diagram/office.log) со статусом 134. Видимая страница ошибки не подтверждена.
+- Одно диагностическое изменение — запрос `--impress` через штатный launcher и IPC того же профиля вместо remote UNO — [истекло по тайм-ауту](../build/r7-runs/open-only.p2qf_sxd/slider-diagram/office.log) до активации плагина. Такой маршрут в runner не включён. Сравнение каталога не запускалось. Документы не редактировались, Undo не применим.
+
+### ADR-004: завершение Writer после двух документов без OXT
+
+[Контрольный скрипт](../tests/probe_writer_properties_cycle.py) запущен через `/opt/alteroffice2026.2/binaries/python` на том же рабочем столе `:2` с новым `PLUGINHOST_PROFILE_DIR`, без установки OXT. AlterOffice 2026.2.1.1 загрузил `qt5`; в реестре 14 дек, `PluginHostDeck` отсутствует. Вместо отдельного окна плагина фокус проверялся **внутри** окна Writer: ввод «Базовый» встроенной панели «Свойства» получил фокус, затем фокус вернулся в абзац первого документа. Документ UID `1` закрыт; через обычный IPC открыт другой Writer-документ (UID `2`), в нём показаны «Свойства», документ закрыт. [Протокол фокуса, документов и завершения](../build/r7-runs/writer-properties-focus-control/control.json).
+
+Только после этих действий проверка завершения [вернула статус **139**](../build/r7-runs/writer-properties-focus-control/office.log), без новых дампов профиля. В прогоне [с OXT](../build/r7-runs/open-only.mn72ix4_/hello-world/office.log) статус был **134** (`corrupted double-linked list`), также без новых дампов. Таким образом, аварийное завершение возможно и без расширения; совпадение причин или воспроизведение ошибки аллокатора этим не доказано. [Первый неполный контроль](../build/r7-runs/writer-properties-exit-control/office.log) остановился при попытке передать фокус кнопке панели: его статус 0 не относится к полному циклу. Для полного цикла использовалось поле ввода. Проверка чистого выхода остаётся обязательной.
+### ADR-004: нативные стеки завершения Writer с OXT и без него
+
+AlterOffice 2026.2.1.1, дисплей `:2`, Qt5/xcb, отдельный новый профиль на запуск. С OXT использован тот же кандидат `fdd089cee6f77dbd122b2ac69743c5485eac6fbaa57eefb8851fa40e784187ac` и Hello World. [Диагностический драйвер](../tests/trace_writer_shutdown.py) запускает прежние циклы и подключает GDB по PID и профилю `aoffice.bin` **после закрытия второго документа, перед `desktop.terminate()`**. При сигнале сохраняет стек остановленного потока и краткие стеки остальных, затем передаёт сигнал процессу. Для результата Office читать `native.log` вместе с `cycle.log`: успешное завершение команды GDB не означает чистого выхода Writer.
+
+| Цикл | Действия до выхода | Результат завершения |
+|---|---|---|
+| Свежий профиль без OXT | [Фокус в «Свойствах» и возврат в документ, оба документа закрыты](../build/r7-runs/writer-native-v3/properties/control.json) | [SIGSEGV, основной поток, `FT_Done_Face`](../build/r7-runs/writer-native-v3/properties/native.log); статус 139 |
+| С OXT | [Hello World: фокус, повторное открытие и рукопожатие](../build/r7-runs/writer-native-v1/hello-world/open.json) | [SIGSEGV, основной поток, `FT_Done_Face`](../build/r7-runs/writer-native-v1/hello-world/native.log); статус 139 |
+| С OXT, дополнительная попытка поймать прежний SIGABRT | [Цикл завершён](../build/r7-runs/writer-native-v3/hello-world/open.json) | [SIGSEGV в `libQt5XcbQpa.so.5`](../build/r7-runs/writer-native-v3/hello-world/native.log); статус 139 |
+
+В первой паре стек от точки сбоя одинаков на уровне функций и библиотек: `FT_Done_Face` ← `libQt5XcbQpa.so.5` ← `QThreadStorageData::finish` ← `QCoreApplicationPrivate::cleanupThreadData` ← деструкторы `QApplication` и `QtInstance` ← `DeInitVCL`. Третий стек совпадает от `QThreadStorageData::finish` вниз. Это указывает на общий путь освобождения ресурсов при выходе, но не показывает, где и когда память впервые оказалась повреждена. Исходный `corrupted double-linked list` / 134 с OXT не пойман под GDB; общего стека SIGABRT для него нет.
+
+Отдельно: [первый контроль без OXT с поздним подключением](../build/r7-runs/writer-native-v2/properties/control.json) вышел со статусом 0. [Ранняя попытка подключения](../build/r7-runs/writer-native-v1/properties/native.log) остановилась внутри `VM_Version::get_processor_features` до завершения цикла; её стек не использован как свидетельство сбоя при выходе. Критерий чистого выхода не выполнен, код очистки хоста по этой диагностике не менялся.
+### ADR-004: что видно при ошибке Slider Diagram в Impress
+
+AlterOffice 2026.2.1.1, рабочий стол `:2`, Qt5/xcb, OXT `fdd089cee6f77dbd122b2ac69743c5485eac6fbaa57eefb8851fa40e784187ac`, Slider Diagram ревизии `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`. Для каждого запуска — новый профиль. [Наблюдатель](../tests/capture_slider_failure.py) выбирает видимое окно `Plugin Host` по PID Office из профиля и сохраняет изменившиеся кадры при появлении `webhost|failure-page`. Нулевой код наблюдателя не проверяет текст снимка: кадры просмотрены отдельно.
+
+| Открытие презентации | Видимое сообщение и протокол | Завершение |
+|---|---|---|
+| Прежний smoke: пустая презентация через remote UNO | [Окно Impress PID 2726877](../build/r7-runs/slider-desktop-capture2/capture.json), [кадр через 78 мс](../build/r7-runs/slider-desktop-capture2/frame-01.png): `plugin resource not found`. В [журнале](../build/r7-runs/slider-desktop-capture2/host.log) отсутствует `plugin-main.html`, рукопожатий 0. | Через 15 с [окно уже отсутствовало](../build/r7-runs/slider-desktop-capture2/open.json); [статус процесса 134](../build/r7-runs/slider-desktop-capture2/office.log), новых дампов профиля нет. |
+| Однослайдовый `control.fodp`, [обычное открытие файла через IPC](../tests/probe_slider_file_ipc.py) | [Окно Impress PID 2727911](../build/r7-runs/slider-desktop-file1/capture.json), [кадр через 77 мс](../build/r7-runs/slider-desktop-file1/frame-01.png): тот же текст; `plugin-main.html` указан в [журнале](../build/r7-runs/slider-desktop-file1/host.log), рукопожатий 0. | [Через 15 с тот же XID виден, документ закрыт, статус Office 0, новых дампов нет](../build/r7-runs/slider-desktop-file1/open.json). |
+
+На обоих снимках видна ошибка ресурса, **но не имя `plugin-main.html`**. Полный текст резервной страницы и URL визуально не подтверждены. Первый вариант наблюдателя на Wnck сохранил [кадр](../build/r7-runs/slider-desktop-capture1/frame-00.png), затем аварийно завершился сам; в двух табличных запусках применён поиск XID через `xdotool`. Результат с файлом не снимает ограничений smoke. Каталог не запускался.
+
+### ADR-004: URL отсутствующей страницы виден в Impress
+
+`WebHostLinux::onLoadFailed` передавал отказ в `LoadState`; при исчерпании попыток `applyLoadAction` вызывал `showFailurePage`, который ставил на загрузку HTML с экранированным URL. Однако обработчик возвращал `FALSE`: по [контракту WebKitGTK](https://webkitgtk.org/reference/webkit2gtk/stable/signal.WebView.load-failed.html) это оставляет включённой штатную страницу ошибки. Теперь обработчик основного окна возвращает `TRUE`, оставляя выбор страницы хосту. Текст страницы больше не называет отсутствие ресурса перезапуском рендерера.
+
+На том же рабочем столе `:2` команда `/usr/bin/python3 tests/capture_slider_failure.py --file-ipc` повторила открытие `control.fodp` в новом профиле AlterOffice 2026.2.1.1 (`qt5`), Slider Diagram ревизии `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`. [Новый кандидат OXT](../build/r7-runs/slider-handled-file/dist/pluginhost-linux_x86_64.oxt), SHA-256 `c5d0c45ec173e412294f20b6bf816760aeea7f2b1663a52d5bc6ec32ecbb219b`, собран в Release с SDK 7.5.3.2, без тестовых хуков.
+
+- [До исправления](../build/r7-runs/slider-desktop-file1/frame-01.png): только `plugin resource not found`. [После, через 74 мс](../build/r7-runs/slider-handled-file/frame-01.png): в окне Impress видны **Plugin host could not load the plugin** и **`https://slider-diagram.plugin.invalid/plugin-main.html`**.
+- [Протокол захвата](../build/r7-runs/slider-handled-file/capture.json) и [журнал](../build/r7-runs/slider-handled-file/host.log): PID `2758583`, XID `35651601`, `failure-page`, ноль рукопожатий и ни одного `webhost|loaded`. [Через 15 секунд](../build/r7-runs/slider-handled-file/open.json) тот же XID оставался видим; документ закрылся, Impress вышел со статусом 0, новых дампов нет.
+
+Файловый отрицательный контроль пройден для указанного хеша; Writer на этом кандидате не проверялся. Открытие документа не изменяло содержимое, Undo не применим.
+
+### ADR-004: цикл Writer на том же кандидате, что и файловый контроль Impress
+
+В новый профиль `build/r7-runs/writer-handled-file/profile` [установлен](../build/r7-runs/writer-handled-file/install.log) тот же [OXT с SHA-256 `c5d0c45ec173e412294f20b6bf816760aeea7f2b1663a52d5bc6ec32ecbb219b`](../build/r7-runs/writer-handled-file/candidate.sha256). На рабочем столе `:2` выполнена команда `/opt/alteroffice2026.2/binaries/python tests/test_r7_open.py --open writer --cycle`: AlterOffice 2026.2.1.1, Hello World (ревизия `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`), [загруженный VCL `qt5`, PID 2759690](../build/r7-runs/writer-handled-file/open.json).
+
+- **Действия прошли:** видимое окно Plugin Host получило фокус и вернуло его Writer. После закрытия первого документа окно исчезло; в новом документе открылось снова. [Журнал](../build/r7-runs/writer-handled-file/host.log) фиксирует две разные сессии, в каждой `handshake`, `loaded`, затем `hidden`.
+- **Завершение не прошло:** [Writer вышел со статусом 139, новых дампов профиля нет](../build/r7-runs/writer-handled-file/office.log); код runner — 1. Стек этого запуска не снимался. Чистый выход Impress на том же OXT не заменяет проверку Writer; сравнение каталога не запущено.
+
+**Повтор с GDB на этом же OXT.** Перед установкой в новый профиль `writer-handled-native/profile` команда `sha256sum -c build/r7-runs/writer-handled-file/candidate.sha256` вернула `OK`. На дисплее `:2` команда `python3 tests/trace_writer_shutdown.py hello-world build/r7-runs/writer-handled-native` подключила GDB к [Writer PID 2760638, VCL `qt5`](../build/r7-runs/writer-handled-native/target.json) после закрытия второго документа, перед `desktop.terminate()`. [Проверки рукопожатия, загрузки, возврата фокуса и повторного открытия прошли](../build/r7-runs/writer-handled-native/open.json).
+
+[GDB с кандидатом](../build/r7-runs/writer-handled-native/native.log) и [GDB без OXT](../build/r7-runs/writer-native-v3/properties/native.log) остановились в основном потоке на `SIGSEGV` в `FT_Done_Face`. Кадры `#0`–`#13` до `soffice_main` совпадают по показанным функциям и библиотекам после удаления абсолютных адресов (`diff -u` двух списков пуст); два кадра Qt XCB не имеют имён функций. В стеке видны `QThreadStorageData::finish`, `QApplication::~QApplication`, `QtInstance::~QtInstance` и `DeInitVCL`. [Writer с кандидатом завершился с кодом 139, новых дампов нет](../build/r7-runs/writer-handled-native/cycle.log). Совпадение показывает общий путь аварийного завершения, но не причину исходного повреждения. Код очистки хоста не менялся, сравнение каталога остаётся заблокированным.
+### ADR-004: штатный выход Writer и `desktop.terminate()` без OXT
+
+После прежнего цикла «Свойства → фокус в документ → закрыть → открыть другой документ → закрыть» у AlterOffice [нет ни одного окна](../build/r7-runs/writer-properties-ui-quit/quit.json): буквальная замена последнего вызова на «Файл → Выход» невозможна. В первой попытке команда **не отправлена**; статус 139 получен уже при очистке теста через UNO. Отдельная [попытка открыть стартовый центр](../build/r7-runs/writer-properties-center-ui/cycle.log) также не дошла до команды выхода.
+
+Для сопоставимой пары после закрытия UID `1` и `2` в обоих запусках через штатный IPC открыт один пустой неизменённый документ Writer (UID `3`). Свежие профили без OXT, AlterOffice 2026.2.1.1, дисплей `:2`, VCL `qt5`, позднее подключение GDB. В обоих случаях `TRACE_WRITER_QUIT_FRAME=1 python3 tests/trace_writer_shutdown.py properties RUN_DIR`; единственное различие в процедуре — `TRACE_WRITER_UI_QUIT=1` или `0`.
+
+| Финальное действие | Результат Office | Нативная диагностика |
+|---|---|---|
+| [Файл → Выйти из AlterOffice](../build/r7-runs/writer-properties-frame-ui/quit.json), `doAccessibleAction(0)` вернул `true` | [Статус 0, новых дампов нет](../build/r7-runs/writer-properties-frame-ui/control.json) | [GDB: `exited normally`](../build/r7-runs/writer-properties-frame-ui/native.log) |
+| `desktop.terminate()` из того же состояния | [Статус 139, новых дампов нет](../build/r7-runs/writer-properties-frame-uno/control.json) | [SIGSEGV](../build/r7-runs/writer-properties-frame-uno/native.log): верхний кадр `0x870` без символа, затем Qt XCB → `QThreadStorageData::finish` → `QCoreApplicationPrivate::cleanupThreadData` → деструкторы `QApplication`, `QtInstance` → `DeInitVCL` |
+
+Путь очистки Qt согласуется с [прежним стеком без OXT](../build/r7-runs/writer-native-v3/properties/native.log); в новой паре верхний кадр не идентифицирован как `FT_Done_Face`. Один чистый выход через меню не доказывает, что другой способ выхода всегда приводит к сбою, и не квалифицирует OXT. Каталог не запускался.
+### ADR-004: Hello World и штатный выход Writer с установленным кандидатом
+
+AlterOffice 2026.2.1.1 на `:2`; в [новый профиль](../build/r7-runs/writer-handled-ui-quit/target.json) [установлен](../build/r7-runs/writer-handled-ui-quit/install.log) тот же [OXT `c5d0c45ec173e412294f20b6bf816760aeea7f2b1663a52d5bc6ec32ecbb219b`](../build/r7-runs/writer-handled-ui-quit/candidate.sha256), что и для файлового контроля Impress. Hello World ревизии `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`. Для Writer явно запрошен и фактически загружен VCL `qt5`. Команда: `TRACE_WRITER_QUIT_FRAME=1 TRACE_WRITER_UI_QUIT=1 python3 tests/trace_writer_shutdown.py hello-world build/r7-runs/writer-handled-ui-quit`.
+
+[Открытие, загрузка, рукопожатие, фокус и повторное открытие прошли](../build/r7-runs/writer-handled-ui-quit/open.json). После закрытия второго документа открыт [третий пустой документ UID 3](../build/r7-runs/writer-handled-ui-quit/quit-frame.json); [Файл → Выйти из AlterOffice](../build/r7-runs/writer-handled-ui-quit/quit.json) вернул `true`. **Writer вышел со статусом 139, новых дампов профиля нет** ([проверка процесса](../build/r7-runs/writer-handled-ui-quit/cycle.log)); критерия чистого выхода это не удовлетворяет. В отличие от прежнего падения в `FT_Done_Face` на основном потоке, здесь [GDB остановился на SIGSEGV в `Thread-118`](../build/r7-runs/writer-handled-ui-quit/native.log), вершина стека без символа.
+
+[Журнал хоста](../build/r7-runs/writer-handled-ui-quit/host.log) показывает, что третий документ был пустым, но в нём автоматически создалась **ещё одна сессия Hello World**. Для неё события `panel|disposed` и `webhost|hidden` предшествуют `init-data-failed` и `handshake` с тем же идентификатором сессии. Это основание проверить обработку поздних сообщений при выходе, но не доказательство причины SIGSEGV. В контроле без OXT из такого же третьего окна выход был чистым. Сравнение каталога не запущено.
+
+### ADR-004: поток позднего `ready` при выходе Writer
+
+Тот же Release OXT `c5d0c45ec173e412294f20b6bf816760aeea7f2b1663a52d5bc6ec32ecbb219b`, AlterOffice 2026.2.1.1, дисплей `:2`, Qt5, Hello World той же ревизии. В двух новых профилях повторён выход через меню из третьего документа. Для воспроизведения после установки OXT в `RUN_DIR/profile`: `TRACE_WRITER_MESSAGES=1 TRACE_WRITER_UI_QUIT=1 TRACE_WRITER_QUIT_FRAME=1 python3 tests/trace_writer_shutdown.py hello-world RUN_DIR` с окружением предыдущего запуска. [Точки GDB](../tests/writer_message_probe.gdb.py) наблюдают поставленный бинарник, не меняя OXT.
+
+- **Почему обработка продолжается.** `HostService::parkAttachment` скрывает окно и отсоединяет родителя, сохраняя WebView для повторного открытия. `WebHostLinux::onScriptMessage` по-прежнему принимает сообщение `ready` от `runtime.js`. Обработчик `HostService::createSession` передаёт ключ сессии и JSON через `postToMainThread`; `Task::notify → runSerial → ProtocolAdapter::onPageMessage → handleReady` не проверяет, закрыт ли документ. Для текстового `initData` выполняется `GetSelectedText`; исключение даёт `init-data-failed`, затем хост отправляет пустой `init` и пишет `handshake`. Эта запись не подтверждает доставку ответа странице.
+- **Позднее сообщение.** [GDB](../build/r7-runs/writer-message-trace1/native.log) записал на основном LWP `2783093` порядок `disposed → hidden → onScriptMessage → onPageMessage → handleReady → init-data-failed → handshake`. Значит, даже входной WebKit callback пришёл после скрытия, а не только ранее поставленная задача UNO. [Журнал](../build/r7-runs/writer-message-trace1/host.log) связывает `hidden` и `handshake` с третьей сессией. Первый `SIGSEGV` наблюдался **до** этих событий, на другом LWP `2783464` (`Thread-117`, без символа); после продолжения процесса [Writer вышел со статусом 139, без новых дампов](../build/r7-runs/writer-message-trace1/cycle.log). Первый перехваченный сигнал сам по себе не идентифицирует последний фатальный сигнал.
+- **Другой порядок при той же процедуре.** Во [втором запуске](../build/r7-runs/writer-message-trace2/native.log) `handshake` прошёл на основном LWP `2784013` **до** `disposed/hidden`; на LWP `2784369` последовали `SIGSEGV` и `SIGABRT`. В стеке `SIGSEGV`: `BigPtrArray::Index2Block ← SwPosition ← SwPaM ← SwUnoInternalPaM ← … ← JNI_proxy_dispatch_call`. Java-инициатор не установлен. После повторного `SIGABRT` GDB потерял доступ к регистрам; [независимый статус Writer — 134, новых дампов нет](../build/r7-runs/writer-message-trace2/cycle.log).
+
+Поздний `ready` реален, но для воспроизведённого сбоя при выходе не обязателен. Стек `handleReady` и стек потока, получившего сигнал, различны. Причинная связь с обработчиком хоста не установлена; критерий чистого выхода остаётся открытым, каталог не проверялся.
+
+### ADR-004: Java-вызов при закрытии третьего документа Writer
+
+На том же OXT `c5d0c45ec173e412294f20b6bf816760aeea7f2b1663a52d5bc6ec32ecbb219b`, AlterOffice 2026.2.1.1 (`qt5`, `:2`), Hello World ревизии `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`. Для двух запусков использованы отдельные профили. В [первой попытке](../build/r7-runs/writer-jni1/native.log) GDB подключился после открытия третьего документа: видны `dispose`, `Invalidate` и деструктор `SwDoc`, но вход Java в `SwUnoInternalPaM` не пойман; [Writer вышел с кодом 139](../build/r7-runs/writer-jni1/cycle.log).
+
+Для захвата стека GDB подключён **до** открытия третьего документа. После установки кандидата в `RUN_DIR/profile` команда — `TRACE_WRITER_JNI=1 TRACE_WRITER_MESSAGES=1 TRACE_WRITER_QUIT_FRAME=1 TRACE_WRITER_UI_QUIT=1 python3 tests/trace_writer_shutdown.py hello-world RUN_DIR` с тем же окружением. [Диагностические точки](../tests/writer_message_probe.gdb.py) запрашивают стек текущего Java-потока через HotSpot `ps()`; OXT не пересобирался. Время ниже — по монотонным меткам GDB, с учётом остановок отладчика, не оценка длительности производственного вызова.
+
+| Наблюдение | Доказательство |
+|---|---|
+| Поток `GrammarChecking` (Linux TID `2802216`, в HotSpot `Thread-116` с тем же `nid`) вошёл в Writer через `JNI_proxy.dispatch_call`. Инициатор — `org.languagetool.openoffice.Main.doProofreading`. При обновлении `DocumentCache` он вызвал `DocumentCursorTools.getCursor:130 → createTextCursorByRange`. | [Java-стек](../build/r7-runs/writer-jni2/cycle.log), [нативный стек у входа в `SwUnoInternalPaM(SwDoc&)`](../build/r7-runs/writer-jni2/native.log) |
+| `SwDoc&` при создании курсора — `0x5ff0cbbcb2c0`. Затем основной поток `2802127` вошёл в `SwXTextDocument::dispose` (через 211 мс), `Invalidate` и `SwDoc::~SwDoc` с `this=0x5ff0cbbcb2c0` (через 1213 мс после входа курсора). Это тот же документ; обращения из Java **после** уничтожения не зафиксировано. Момент возврата JNI не измерялся. | [`WRITER_TRACE` в журнале GDB](../build/r7-runs/writer-jni2/native.log), [единственный открытый документ UID 3](../build/r7-runs/writer-jni2/quit-frame.json) |
+| До `dispose` GDB поймал на рабочем потоке `SIGSEGV` без символа; после продолжения процесса сработали точки уничтожения документа и позднего `ready`. Последний `SIGSEGV` — **на основном потоке**, Qt XCB → `QThreadStorageData::finish` → деструкторы Qt. | [Сигналы и LWP](../build/r7-runs/writer-jni2/native.log), [File → Quit принят](../build/r7-runs/writer-jni2/quit.json), [статус Office 139, новых дампов профиля нет](../build/r7-runs/writer-jni2/cycle.log). После исчезновения процесса GDB не смог прочитать регистры. |
+
+Захват идентифицирует Java-вызов в новом воспроизведении, а не восстанавливает Java-стек прежнего запуска `134`. Он не устанавливает причину повреждения или основание менять очистку Plugin Host. Сравнение каталога остаётся заблокированным.
+
+### ADR-004: возврат JNI до уничтожения документа Writer
+
+На OXT `c5d0c45ec173e412294f20b6bf816760aeea7f2b1663a52d5bc6ec32ecbb219b` повторён тот же цикл Hello World в свежем профиле AlterOffice 2026.2.1.1 (`qt5`, `:2`). К команде предыдущего раздела добавлен `TRACE_WRITER_RETURN=1`. [Проба GDB](../tests/writer_message_probe.gdb.py) при входе в `SwUnoInternalPaM` находит охватывающий кадр `JNI_proxy.dispatch_call` и ставит одноразовую точку на инструкцию после этого вызова в HotSpot, с фильтрами по потоку и указателю стека вызывающей стороны. Первая [попытка](../build/r7-runs/writer-jni-return1/native.log) остановилась из-за повторного `silent` в командах GDB; она не измерила возврат. Исправлена только команда наблюдателя.
+
+В [измеренном запуске](../build/r7-runs/writer-jni-return2/native.log) `CURSOR_ENTRY` и `JNI_RETURN` относятся к LWP `2819153`, адресу возврата `0x7d97304c4d0f` и стеку `0x7d9653efae80`. [Стек HotSpot](../build/r7-runs/writer-jni-return2/cycle.log) на том же `nid` показывает `DocumentCursorTools.getCursor:130 → createTextCursorByRange → JNI_proxy.dispatch_call`. Сравнение по монотонным меткам GDB:
+
+| Событие | Поток Linux | Время от возврата JNI |
+|---|---:|---:|
+| Управление вернулось из нативного JNI в HotSpot (`JNI_RETURN`) | 2819153 | 0 |
+| Вход в `SwXTextDocument::dispose` | 2819070 | +133,8 мс |
+| `SwXTextDocument::Invalidate` на том же объекте модели | 2819070 | +1134,9 мс |
+| Вход в `SwDoc::~SwDoc`; `this` равен аргументу `SwDoc&` при создании курсора (`0x6097c6ec4030`) | 2819070 | +1135,2 мс |
+
+Это порядок событий под отладчиком, не оценка задержек обычного выхода. Измеренный нативный вызов **уже вернулся до начала `dispose`** единственного [документа UID 3](../build/r7-runs/writer-jni-return2/quit-frame.json); время последующего использования возвращённого курсора не измерялось. После возврата был сигнал на рабочем потоке, затем после уничтожения документа — `SIGSEGV` на основном потоке в цепочке Qt XCB → `QThreadStorageData::finish`. [File → Quit принят](../build/r7-runs/writer-jni-return2/quit.json), [код Office 139, новых дампов профиля нет](../build/r7-runs/writer-jni-return2/cycle.log). Причина падения не установлена, каталог не запускался.
+
+### ADR-004: первое ошибочное обращение в паре Memcheck
+
+AlterOffice 2026.2.1.1, VCL `qt5`, рабочий стол `:2`, Valgrind 3.22.0. Два запуска последовательно, раздельные профили: без OXT — панель «Свойства»; с [кандидатом](../build/r7-runs/slider-handled-file/dist/pluginhost-linux_x86_64.oxt) `c5d0c45ec173e412294f20b6bf816760aeea7f2b1663a52d5bc6ec32ecbb219b` — Hello World ревизии `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`. Для обоих: два документа Writer через штатный IPC, панель, возврат фокуса, закрытие; затем третий пустой документ и команда выхода из меню. Репродуктор: `/opt/alteroffice2026.2/binaries/python tests/memcheck_writer_quit.py {properties,hello-world} RUN_DIR` (для Hello World сначала установить OXT в `RUN_DIR/profile`). Он запускает `/usr/local/bin/alteroffice --valgrind`, фиксирует фактический PID Writer и смещения в его отдельном отчёте. Анализировались адресные ошибки; проверка неинициализированных значений и поиск утечек отключены. Логи начального процесса регистрации и WebKit-процессов в сравнение не входят.
+
+| Наблюдение в процессе Writer | Без OXT, [PID 2837286](../build/r7-runs/writer-memcheck1/properties/vg.2837286.log) | С OXT, [PID 2841527](../build/r7-runs/writer-memcheck2/hello-world/vg.2841527.log) |
+|---|---|---|
+| Самая первая адресная ошибка | 15,132 с, `Invalid write of size 4`, 4096 байт ниже указателя стека, инициализация классов HotSpot | 14,986 с, тот же размер, смещение и стек JVM при открытии первого документа |
+| Первое обращение, не относящееся к записям ниже указателя стека | 3:55,938, чтение 4 байт по `0x8` в цепочке JVM/JNI и `libht-liblnglo`; Memcheck не описывает адрес как ранее выделенный блок | **1:53,185**, основной поток, `webkit_javascript_result_unref`: чтение 4 байт со смещением 8 в **уже освобождённом блоке размером 16 байт**; первый документ, до первого закрытия |
+
+В [первой попытке с OXT](../build/r7-runs/writer-memcheck1/hello-world/vg.2839192.log) та же ошибка возникла через 1:52,204. На втором документе под Memcheck истёк 120-секундный тайм-аут ожидания рукопожатия; выход через меню не выполнялся. Зависший при очистке тестовый процесс остановлен, это не результат File → Quit. Повтор — в свежем профиле, с увеличенными тайм-аутами наблюдателя и другим изолированным UNO-портом.
+
+Стек освобождения блока с OXT ведёт через `g_value_unset → … → g_signal_emit`; тот же отчёт содержит стек выделения в WebKit. Это соответствует конкретной ошибке владения в [WebHostLinux::onScriptMessage](../src/webhost_linux.cxx): обработчик `script-message-received` вызывает `webkit_javascript_result_unref(result)`, хотя сигнал [передаёт аргумент без передачи владения](https://webkitgtk.org/reference/webkit2gtk/stable/signal.UserContentManager.script-message-received.html) (`transfer-ownership="none"` в установленном `WebKit2-4.1.gir`). Это ошибка до завершения Qt, отдельная от падения при очистке Qt XCB: без установленного расширения Memcheck тоже зафиксировал чтение 8 байт из невыделенного блока на пути `QThreadStorageData::finish → … → DeInitVCL` и `SIGSEGV`. Эта пара не проверяет исправленный OXT.
+
+**Завершение.** В обоих случаях меню вернуло `true` ([без OXT](../build/r7-runs/writer-memcheck1/properties/quit.json), [с OXT](../build/r7-runs/writer-memcheck2/hello-world/quit.json)). Без OXT отчёт Memcheck показывает фатальный `SIGSEGV`, но 20-секундный тайм-аут [наблюдателя](../build/r7-runs/writer-memcheck1/properties.log) не дал получить обычный код процесса до очистки. С OXT [обе сессии открылись и закрылись, третий документ получил File → Quit, статус Writer 139](../build/r7-runs/writer-memcheck2/hello-world/memcheck.json); в точке `SIGSEGV` — `FT_Done_Face` под Qt XCB. Новых дампов профилей нет. Связь между ранней ошибкой WebKit и более поздним падением в Qt не установлена. Каталог остаётся заблокированным.
+
+### ADR-004: проверка исправления владения результатом WebKit
+
+`WebHostLinux::onScriptMessage` больше не снимает ссылку с аргумента сигнала. [Собранный OXT](../build/r7-runs/borrowed-result/dist/pluginhost-linux_x86_64.oxt): SHA-256 `e087739f70d15f83e1ebdf832d1fdcaa9c453ea7cbe4fc187474f1ba35b2c281`. Оба контроля — AlterOffice 2026.2.1.1, явно запрошенный и проверенный `qt5`, X11 `:2`, плагины ревизии `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`, отдельные свежие профили `borrowed-result/{writer,impress}/profile`.
+
+- **Writer, память:** `/opt/alteroffice2026.2/binaries/python tests/memcheck_writer_quit.py hello-world build/r7-runs/borrowed-result/writer`. В [полном отчёте Writer, PID 2844303](../build/r7-runs/borrowed-result/writer/vg.2844303.log) стек `webkit_javascript_result_unref` больше не встречается (был в [PID 2841527](../build/r7-runs/writer-memcheck2/hello-world/vg.2841527.log)). [Сводка](../build/r7-runs/borrowed-result/writer/summary.json): `first_freed: null`. Ошибки адресации остались: первое чтение вне сообщений о стеке JVM — 4 байта по `0x8` в цепочке JNI/`libht-liblnglo`, как в контроле без OXT.
+- **Writer, выход:** в двух последовательных документах Hello World загрузился, прошёл рукопожатие и проверку фокуса. В третьем документе [«Файл → Выйти из AlterOffice» вернуло `true`](../build/r7-runs/borrowed-result/writer/quit.json). [Статус до очистки — 139, новых дампов нет](../build/r7-runs/borrowed-result/writer/memcheck.json); Memcheck зафиксировал `SIGSEGV` в `FT_Done_Face` при очистке Qt XCB. Устранения ошибки владения оказалось недостаточно для чистого выхода.
+- **Impress, Slider Diagram:** `/usr/bin/python3 tests/capture_slider_failure.py --file-ipc`. [Кадр](../build/r7-runs/borrowed-result/impress/frame-01.png) побайтно совпал с [проверенной страницей ошибки](../build/r7-runs/slider-handled-file/frame-01.png): видны `Plugin host could not load the plugin` и адрес отсутствующего `plugin-main.html`. [Рукопожатий 0](../build/r7-runs/borrowed-result/impress/capture.json); [тот же XID видим через 15 секунд, статус Impress 0, новых дампов нет](../build/r7-runs/borrowed-result/impress/open.json).
+
+Контроль Impress пройден на новом хеше. Критерий штатного завершения Writer не пройден; сравнение каталогов не запускалось.
+
+### ADR-004: первое ошибочное чтение Qt XCB при выходе Writer
+
+Сравнение сохранённых отчётов **процесса Writer** после «Файл → Выход». В обоих случаях Qt при очистке данных потока берёт из таблицы указатель на объект шрифта, но поля этого объекта уже лежат в невыделенной памяти. Это видно **до передачи `face` в `FT_Done_Face`**.
+
+| Наблюдение | [Без OXT, PID 2837286, строки 14349–14478](../build/r7-runs/writer-memcheck1/properties/vg.2837286.log#L14349) | [Исправленный OXT `e087739f…`, PID 2844303, строки 14580–14780](../build/r7-runs/borrowed-result/writer/vg.2844303.log#L14580) |
+|---|---|---|
+| Первое чтение Qt XCB (8 байт), PC `0x124F1B7C` | 6:16,303; адрес `0xfe93ac0`, смещение 1616 в невыделенном блоке арены размером 2272 байта | 6:26,540; адрес `0x56b89750`, смещение 2144 в невыделенном блоке размером 2160 байт |
+| База объекта; следующие обращения | `0xfe93260`; чтение соседнего поля `0xfe93ab8`, запись в оба поля, чтение самой базы (невыделенный блок 368 байт) | `0x56b88ef0`; чтение `0x56b89748`, запись в оба поля, чтение самой базы (тот же невыделенный блок 2160 байт) |
+| Где пути расходятся | Зафиксирована запись в базу после вызова FreeType; позднее недопустимый переход на `0x241`, `SIGSEGV`. Конкретная инструкция перехода в отчёте не указана. | Ошибочное чтение внутри `FT_Done_Face` по `0x1405ead0`, затем по `0x1405eb10`; `SIGSEGV` при чтении по `0x2800000088`. |
+
+**Как идентифицирован объект.** На установленной `libQt5XcbQpa.so.5.15.13` (SHA-256 `99b473388b35f877f455f8c9f58ac2e9a3ac0945b619a809888e8fb783c92e5c`) проверить: `gdb -nx -batch /usr/lib/x86_64-linux-gnu/libQt5XcbQpa.so.5.15.13 -ex 'disassemble 0xd8b78,0xd8bd7'`. Цикл обходит `QHashData::nextNode`: загружает указатель в `%r12`, читает и обнуляет поля `+0x860` и `+0x858`, затем загружает `(%r12)` как аргумент `FT_Done_Face`. Смещения от базы объекта одинаковы в обоих отчётах; смещения, напечатанные Memcheck, отсчитываются от границы **блока арены**. В [исходнике Qt 5.15.13](https://github.com/qt/qtbase/blob/v5.15.13-lts-lgpl/src/platformsupport/fontdatabases/freetype/qfontengine_ft.cpp) этому соответствует `QtFreetypeData::~QtFreetypeData()` → `QFreetypeFace::cleanup()` (`hbFace.reset()` перед `FT_Done_Face(face)`).
+
+**Предел адресной истории.** До указанного чтения ни один отчёт не содержит строки `Address` в интервале от базы объекта до конца первого поля (`[base, base+0x868)`). Для этих полей Memcheck пишет `unallocated block` и не приводит стек выделения/освобождения. Стек `_PyBytes_Resize` в исправленном запуске относится к другому адресу: уже внутри FreeType чтение оказалось на 2 байта за соседним 94-байтным блоком. Это не стек освобождения объекта шрифта. Чтобы установить владельца ошибки, следующий контроль должен связать **один и тот же** `QFreetypeFace*` с добавлением в кэш, удалением/освобождением и обходом кэша при выходе, фиксируя поток каждого события. Начать можно без OXT: первая ошибка Qt там та же.
+
+### ADR-004: один адрес шрифта в двух потоках Writer без OXT
+
+В контроле без расширения последний `release` выполнил поток `cppu_threadpool`. Он искал запись **в своём кэше**, не нашёл её и освободил объект. При выходе основной поток прочитал указатель из исходного узла, всё ещё находившегося **в кэше основного потока**.
+
+AlterOffice 2026.2.1.1, Linux x86-64, `DISPLAY=:2`, явно запрошенный VCL `qt5`, свежий профиль `build/r7-runs/writer-font-cache2/profile`, без OXT (`plugin_deck: null`). Команда: `python3 tests/trace_qt_font_cache.py build/r7-runs/writer-font-cache2` с окружением контрольного запуска выше; для повтора нужен новый каталог. [Проба GDB](../tests/qt_font_cache.gdb.py) проверяет хеш библиотеки Qt и подключается перед первым открытием документа. Первая попытка [не подключилась](../build/r7-runs/writer-font-cache1/native.log), документов не открывала; во второй GDB запущен заменой родительского процесса, без изменения системных настроек.
+
+Из [протокола событий](../build/r7-runs/writer-font-cache2/faces.jsonl), только `face == 0x5e51cc41ff10`, в порядке наблюдения:
+
+| Событие | LWP | Кэш и узел |
+|---|---:|---|
+| Вставка первого объекта | 2848998 (основной) | Кэш `0x5e51c6b7b8b0`, узел `0x5e51cc3f8810` |
+| Последний `release`, поиск для удаления, возврат из `delete` | 2849026 (`cppu_threadpool`) | Кэш `0x738f7c0086a0`; `node == sentinel == 0x738f7c012930`. Ветка `erase` пропущена. |
+| Повторное использование того же адреса: новая вставка | 2848998 | Тот же основной кэш, **другой** узел `0x5e51cc3a83d0` |
+| Второй последний `release`, поиск для удаления, возврат из `delete` | 2849026 | Снова поиск до `sentinel` в кэше рабочего потока; `erase` пропущен. |
+| Обход при завершении | 2848998 | Основной кэш, **первый** узел `0x5e51cc3f8810`, значение `0x5e51cc41ff10`; это произошло после обоих освобождений. |
+
+В [контроле](../build/r7-runs/writer-font-cache2/control.json) первые два документа закрылись, [третий был единственным фреймом](../build/r7-runs/writer-font-cache2/quit-frame.json), [«Файл → Выйти из AlterOffice» принят](../build/r7-runs/writer-font-cache2/quit.json). [GDB: SIGSEGV](../build/r7-runs/writer-font-cache2/native.log); статус Office `139`, новых дампов профиля нет. Это подтверждает механизм появления висячей записи **без OXT**. Конкретный вызов UNO, вызвавший последний `release` в рабочем потоке, не записывался; чтобы выбрать изменение в проекте, нужен стек рабочего потока в момент промаха удаления. Критерий чистого выхода остаётся открытым, каталог не запускался.
+
+### ADR-004: какой вызов UNO освобождает шрифт в рабочем потоке
+
+В контроле **без OXT** оба промаха пришлись на синхронный вызов клиента `doc.close(True)` (`XCloseable.close`) — по одному на каждый из первых двух документов, до «Файл → Выйти» в третьем. Команда: `python3 tests/trace_qt_font_cache.py build/r7-runs/writer-font-miss-stack`, окружение как выше. Свежий профиль, AlterOffice 2026.2.1.1, VCL `qt5`, PID `2850056`, `plugin_deck: null`.
+
+При `node == sentinel` GDB записал **стек того же потока**, а клиент — границы вызова на общих монотонных часах. [Интервалы клиента](../build/r7-runs/writer-font-miss-stack/control.json) и [события со стеками](../build/r7-runs/writer-font-miss-stack/faces.jsonl):
+
+| UID | `close_begin_ns` < запись стека при промахе < `close_end_ns` | `QFreetypeFace*` | LWP |
+|---|---|---|---|
+| 1 | `69187498101335 < 69188556335037 < 69188558755605` | `0x6175b9c9e110` | 2850101 (`cppu_threadpool`) |
+| 2 | `69188919518297 < 69189946263878 < 69189949403849` | `0x6175bab579f0` | 2850101 (`cppu_threadpool`) |
+
+В обоих стеках: `libbinaryurplo → libgcc3_uno → SwXTextDocument::close → SfxBaseModel::close → SwXTextDocument::dispose → SfxBaseModel::dispose → … → SwDoc::~SwDoc → … → OutputDevice::dispose → … → QRawFont::~QRawFont → Qt XCB`. После возврата из `delete` для второго адреса основной LWP `2850056` снова прочитал его при обходе кэша. [Меню приняло команду выхода](../build/r7-runs/writer-font-miss-stack/quit.json); Writer завершился со статусом `139`, новых дампов нет. Измерен **удалённый UNO-способ закрытия документов в тесте**. Для проверки обычного пользовательского пути следующий контроль — закрыть первые два документа через интерфейс Writer, сохранив ту же трассировку и выход через меню в третьем документе. Каталог остаётся закрыт до штатного завершения на проверяемом OXT.
+
+### ADR-004: сравнение способов закрытия Writer без OXT
+
+При закрытии первых двух документов через **«Файл → Закрыть»** освобождение шрифтов во время закрытий прошло на основном потоке. Промахов при удалении из кэша не было, Writer штатно завершился. Оба контроля — AlterOffice 2026.2.1.1 без OXT, VCL `qt5`, `DISPLAY=:2`, свежие профили, панель «Свойства», та же проба GDB и выход из меню третьего пустого документа. Интервалы закрытия взяты из `control.json`; промах — `erase-lookup` с `node == sentinel` за весь прогон.
+
+| Закрытие UID 1 и 2 | `last-release` в интервалах закрытия (UID 1 / UID 2) | Промахи / поиски | Выход Writer / новые дампы |
+|---|---|---|---|
+| [Удалённый `doc.close(True)`](../build/r7-runs/writer-font-miss-stack/faces.jsonl) | 1 / 1, рабочий LWP 2850101 (`cppu_threadpool`) | 2 / 82 | [139 / 0](../build/r7-runs/writer-font-miss-stack/control.json) |
+| [«Файл → Закрыть»](../build/r7-runs/writer-font-file-close2/faces.jsonl) | 1 / 6, основной LWP 2851439 | 0 / 128 | [0 / 0](../build/r7-runs/writer-font-file-close2/control.json) |
+
+Воспроизведение: `TRACE_WRITER_UI_CLOSE=1 python3 tests/trace_qt_font_cache.py build/r7-runs/writer-font-file-close2` с окружением предыдущего контроля и новым каталогом для повтора. Обе команды «Закрыть» вернули `true`; проверено отсутствие документа Writer после каждой. При таком закрытии остаётся [стартовый экран](../build/r7-runs/writer-font-file-close2/before-third.json), поэтому в [первой попытке](../build/r7-runs/writer-font-file-close/cycle.log) проверка нулевого числа фреймов остановила тест до выхода из меню. Её статус очистки не засчитан. В полном прогоне через обычный IPC открыт [UID 3, один фрейм](../build/r7-runs/writer-font-file-close2/quit-frame.json); [«Файл → Выйти из AlterOffice» принят](../build/r7-runs/writer-font-file-close2/quit.json), [GDB подтвердил нормальный выход процесса](../build/r7-runs/writer-font-file-close2/native.log).
+
+Это результат контроля без расширения. Следующий контроль — повторить закрытия через меню с Hello World на исправленном OXT `e087739f…`; до его чистого выхода сравнение каталогов не запускать.
+
+### ADR-004: Hello World и штатный выход Writer на исправленном OXT
+
+AlterOffice 2026.2.1.1, Linux x86-64, `DISPLAY=:2`, штатный [unopkg в свежем профиле](../build/r7-runs/writer-hello-file-close/install.log), OXT SHA-256 `e087739f70d15f83e1ebdf832d1fdcaa9c453ea7cbe4fc187474f1ba35b2c281`, Hello World из `390fe671d5ebbe0af0bc60e46a7b06773a4d4295`. Для PID `2852999` явно запрошен и фактически загружен VCL `qt5`. Плавающее окно появилось, фокус вернулся в Writer, при закрытии первого документа окно исчезло, во втором появилось снова. [Протокол открытия и закрытия UID 1 и 2](../build/r7-runs/writer-hello-file-close/open.json) и [журнал отдельных handshake/loaded](../build/r7-runs/writer-hello-file-close/host.log).
+
+Оба документа закрыты командой «Файл → Закрыть»; тест проверил исчезновение каждого UID. После стартового экрана через обычный IPC открылся [UID 3, один фрейм](../build/r7-runs/writer-hello-file-close/quit-frame.json); в нём сохранилась активная панель, поэтому в журнале есть и третий handshake. [«Файл → Выйти из AlterOffice»](../build/r7-runs/writer-hello-file-close/quit.json) принят. [GDB: `process 2852999 exited normally`](../build/r7-runs/writer-hello-file-close/native.log), код `0`; в профиле нет `*.dmp`. Тот же OXT ранее прошёл [контроль страницы ошибки Impress](../build/r7-runs/borrowed-result/impress/capture.json). Сбой при удалённом `doc.close(True)` остаётся отдельным воспроизводимым результатом.
+
+Команда после установки точного OXT в `NEW_RUN_DIR/profile`: `TRACE_WRITER_UI_CLOSE=1 TRACE_WRITER_QUIT_FRAME=1 TRACE_WRITER_UI_QUIT=1 python3 tests/trace_writer_shutdown.py hello-world NEW_RUN_DIR` (окружение AlterOffice/Qt5 как выше).
+
+### ADR-004: каталог AlterOffice/Qt5 по идентификаторам пакетов
+
+На том же OXT `e087739f…` проверены 85 уникальных ID из `docs/r7-catalog.tsv` в отдельных свежих профилях под Xvfb. В каждом обнаружен фактический VCL `qt5`. Сравнение [AlterOffice](../build/r7-runs/open-only.rb72uhtv/summary.jsonl) с [LibreOffice 7.5.3.2 / GTK3, OXT `fdd089ce…`](../build/r7-runs/open-only.nfamf3xt/summary.jsonl) по ключу `plugin`, не по названию или GUID: [машиночитаемые различия](../build/r7-runs/open-only.rb72uhtv/by-id.json).
+
+| Наблюдение | LibreOffice/GTK3 | AlterOffice/Qt5 |
+|---|---:|---:|
+| `opened` | 82 | 80 |
+| Рукопожатие подтверждено | 82 | 81 |
+| `failure-page` / `incomplete` | 2 / 1 | 2 / 1 |
+
+- У 83 ID поля состояния, редактора, создания окна, загрузки и рукопожатия совпали. В их числе `slider-diagram` и `slider-query` (нет `plugin-main.html` и `index.html` соответственно) и `youtube` (нет `loaded` и handshake за 45 с).
+- **`speech`**: в обеих системах есть `loaded`, handshake и немедленный `protocol|close`. [На Qt5](../build/r7-runs/open-only.rb72uhtv/speech/host.log) к моменту проверки видимого окна уже не было; строка GTK3 имела статус `opened` без поля `windows`. Разница статусов не означает потерю рукопожатия.
+- **`translator`**: [подтверждены только PID, профиль и Qt5](../build/r7-runs/open-only.rb72uhtv/translator/open.json); за 100 с проверка не завершилась и журнал хоста не появился. Статус `run-error`, причина тайм-аута не установлена. После записи результата оставшиеся процессы изолированного прогона остановлены; штатный выход для этого ID не засчитан.
+
+84 строки подтвердили штатный выход и отсутствие новых дампов. Код пакетной команды — `1` (не все строки `opened`). Команда с [путями из setup.json](../build/r7-runs/open-only.rb72uhtv/setup.json) и `PH_OXT`, указывающим на тот же кандидат: `SAL_USE_VCLPLUGIN=qt5 QT_QPA_PLATFORM=xcb TRACE_WRITER_UI_CLOSE=1 R7_OPEN_SECONDS=45 python3 tests/test_r7_open.py`. Сверка: `python3 tests/compare_r7_open.py build/r7-runs/open-only.nfamf3xt/summary.jsonl build/r7-runs/open-only.rb72uhtv/summary.jsonl`. Измерено открытие, не работа кнопок и не совместимость всего API.

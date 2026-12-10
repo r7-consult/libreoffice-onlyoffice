@@ -4,6 +4,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; PROFILE=""; OXT="$ROOT/
 while [ "$#" -gt 0 ]; do case "$1" in --profile) PROFILE="$2"; shift 2;; --oxt) OXT="$2"; shift 2;; -h|--help) echo "usage: $0 [--profile DIR] [--oxt FILE]"; exit 0;; *) echo "unknown option: $1" >&2; exit 2;; esac; done
 [ -f "$OXT" ] || { echo "package not found: $OXT" >&2; exit 1; }
 TEST_UNOPKG="${PLUGINHOST_TEST_UNOPKG:-}"
+pkg_env=()
+product=LibreOffice
+if [ -n "${LO_EXECUTABLE:-}${LIBREOFFICE:-}${LO_PROGRAM:-}" ] && [ -z "$TEST_UNOPKG" ]; then
+  paths=$(python3 "$ROOT/scripts/office_paths.py")
+  eval "$paths"
+  LIBREOFFICE=$LO_EXECUTABLE
+  product=$LO_PRODUCT
+  pkg_env=("LD_LIBRARY_PATH=$LO_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+fi
 UNOPKG="${UNOPKG:-unopkg}"
 if [ -n "$TEST_UNOPKG" ]; then
   UNOPKG="$TEST_UNOPKG"
@@ -22,15 +31,15 @@ else
   if command -v "$LIBREOFFICE_BIN" >/dev/null 2>&1; then VERSION_OUTPUT="$("$LIBREOFFICE_BIN" --version 2>&1 || true)"; fi
 fi
 if [ -z "$TEST_UNOPKG" ]; then
-  version=$(sed -nE 's/^LibreOffice[[:space:]]+([0-9]+(\.[0-9]+){1,3})([[:space:]].*)?$/\1/p' <<<"$VERSION_OUTPUT" | head -n 1)
+  version=$(sed -nE "s/^${product}[[:space:]]+([0-9]+(\\.[0-9]+){1,3})([[:space:]].*)?$/\\1/p" <<<"$VERSION_OUTPUT" | head -n 1)
   if [ -z "$version" ]; then
-    echo "unable to determine LibreOffice version from $LIBREOFFICE_BIN; install LibreOffice >= $MIN_LO or set LIBREOFFICE to its executable" >&2
+    echo "unable to determine $product version from $LIBREOFFICE_BIN: $VERSION_OUTPUT" >&2
     exit 1
   fi
-  if [ "$(printf '%s\n' "$MIN_LO" "$version" | sort -V | head -n 1)" != "$MIN_LO" ]; then
+  if [ "$product" = LibreOffice ] && [ "$(printf '%s\n' "$MIN_LO" "$version" | sort -V | head -n 1)" != "$MIN_LO" ]; then
     echo "LibreOffice $version is too old; install LibreOffice >= $MIN_LO before running this installer." >&2
     exit 1
   fi
 fi
-"$UNOPKG" -env:UserInstallation="$PROFILE_URL" add --force "$OXT"
-"$UNOPKG" -env:UserInstallation="$PROFILE_URL" list
+env "${pkg_env[@]}" "$UNOPKG" -env:UserInstallation="$PROFILE_URL" add --force "$OXT"
+env "${pkg_env[@]}" "$UNOPKG" -env:UserInstallation="$PROFILE_URL" list

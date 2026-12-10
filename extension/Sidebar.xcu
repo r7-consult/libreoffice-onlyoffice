@@ -19,6 +19,7 @@
           <value oor:separator=";">
             WriterVariants, any, visible ;
             Calc, any, visible ;
+            Impress, any, visible ;
           </value>
         </prop>
         <prop oor:name="OrderIndex" oor:type="xs:int">
@@ -41,6 +42,7 @@
           <value oor:separator=";">
             WriterVariants, any, visible ;
             Calc, any, visible ;
+            Impress, any, visible ;
           </value>
         </prop>
         <!-- Context names match exactly unless "any" is used: Writer text editing reports "Text", Calc reports

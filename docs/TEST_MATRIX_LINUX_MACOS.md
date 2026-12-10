@@ -4,6 +4,8 @@ Target: Linux x86_64, prebuilt LibreOffice, GTK3 VCL on X11 (Xvfb in the gates).
 
 For the **7.5.3.2 branch**, see the [target package and action results](RESULTS.md#linux-target-7532). The tables below describe other packages and are not evidence for 7.5.3.2.
 
+**AlterOffice 2026.2.1.1 / explicitly selected Qt5:** on OXT `e087739f…`, Writer Hello World passed the two-document File → Close cycle and File → Quit; Impress Slider Diagram showed the missing-entry error without a handshake. Both exited 0 with no new profile dumps. [Artifact and receipts](RESULTS.md#adr-004-hello-world-и-штатный-выход-writer-на-исправленном-oxt). Remote UNO document close is a separate failing path.
+
 ## Measured on the same hooks-off candidate
 
 Private OXT SHA-256: `203a2c2fbfe7295377114fc990c548b831c8c0c688e351bfa91000a2403fcd44`. [Results and run receipts](RESULTS.md#linux-oxt-loader-paths) identify the artifact, runtime and profiles.

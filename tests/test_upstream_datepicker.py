@@ -375,7 +375,8 @@ def exercise_selection_boundary(harness, office, doc, size, mark):
 
 def current_document(office, kind):
     service = {"calc": "com.sun.star.sheet.SpreadsheetDocument",
-               "writer": "com.sun.star.text.TextDocument"}[kind]
+                "writer": "com.sun.star.text.TextDocument",
+                "impress": "com.sun.star.presentation.PresentationDocument"}[kind]
     components = office.desktop.getComponents().createEnumeration()
     while components.hasMoreElements():
         model = components.nextElement()
